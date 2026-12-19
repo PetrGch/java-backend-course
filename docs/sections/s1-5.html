@@ -1,0 +1,749 @@
+<article class="sec" data-id="1.5" data-title="Functional Java and Streams">
+<div class="crumb"><a href="#home">Course map</a> › Chapter 1 · Modern Java Core</div>
+<h1 class="sec-title">1.5 Functional Java and Streams</h1>
+<div class="sec-meta"><span>Recap video 2 min</span><span>Theory video 13 min</span><span>Lab 75–100 min</span><span>Self-check 10 questions</span></div>
+<div class="goals"><h3>After this section you can explain</h3><ul>
+<li>What a lambda really is, which functional interfaces to use, and why captured variables must be effectively final.</li>
+<li>How a stream pipeline executes: laziness, element-by-element flow, short-circuiting and single use.</li>
+<li>How to answer real reporting questions with <code>groupingBy</code>, <code>partitioningBy</code>, <code>toMap</code> and <code>teeing</code>.</li>
+<li>When <code>reduce</code> is right and when <code>collect</code> is, and how to avoid boxing.</li>
+<li>When a parallel stream helps, and the ways it hurts.</li>
+<li>How to use <code>Optional</code> well, and what Java 24's stream gatherers add.</li></ul></div>
+
+<!-- ======================= RECAP ======================= -->
+<div class="tab" data-tab="recap" data-label="Recap" data-next="Theory">
+<p class="intro">A short refresh of Section 1.4, then today’s plan: what the theory covers and what you build in the lab.</p>
+<div class="deck">
+<section class="slide mint">
+<div class="hd"><p class="eb">RECALL FIRST · SECTION 1.4</p><h2>Answer these out loud before the recap</h2></div>
+<div class="col"><div class="card t"><p class="k-l">QUESTION 1</p><p style="font-size:31px;color:#0F172A">What is type erasure, and what can't you write because of it?</p></div><div class="card t"><p class="k-l">QUESTION 2</p><p style="font-size:31px;color:#0F172A">When do you use ? extends T and when ? super T?</p></div><div class="card t"><p class="k-l">QUESTION 3</p><p style="font-size:31px;color:#0F172A">How does Jackson read a List&lt;Booking&gt; if generic types are erased?</p></div></div>
+<p class="sm">Pause the video and answer each one in a sentence or two. Then compare with the next slides.</p>
+<aside class="say"><p>Before we recap Section 1.4, try to answer three questions out loud. Pulling an answer out of your memory, even a rough one, is what makes it stick. Pause the video whenever you need a moment.</p><p>One: What is type erasure, and what can't you write because of it?</p> <p>Two: When do you use question mark extends T and when question mark super T?</p> <p>Three: How does Jackson read a list of Booking if generic types are erased?</p><p>Got your answers? Now compare them with the recap.</p></aside>
+</section>
+
+
+<section class="slide mint">
+<div class="hd"><p class="eb">RECAP OF 1.4</p><h2>Generics in four sentences</h2></div>
+<div class="g2">
+<div class="card t"><h3>Erasure</h3><p>Generics are checked by the compiler, then erased: <code>T</code> becomes its bound and casts are inserted. No <code>new T()</code>, no generic arrays.</p></div>
+<div class="card t"><h3>Invariance</h3><p><code>List&lt;String&gt;</code> isn't a <code>List&lt;Object&gt;</code>. Arrays are covariant and fail at runtime with <code>ArrayStoreException</code>.</p></div>
+<div class="card am"><h3>PECS</h3><p>Read from <code>? extends T</code>, write into <code>? super T</code>. Wildcards in parameters, not return types.</p></div>
+<div class="card am"><h3>Type tokens</h3><p><code>Class&lt;T&gt;</code> carries a type at runtime; <code>TypeReference</code> carries <code>List&lt;Booking&gt;</code>.</p></div>
+</div>
+<aside class="say"><p>Quick recap of generics. They're checked by the compiler and then erased: T becomes its bound and casts are inserted, which is why you can't write new T or create generic arrays.</p><p>Generics are invariant: a list of String isn't a list of Object. Arrays are covariant and fail at runtime with ArrayStoreException.</p><p>PECS: read from question mark extends T, write into question mark super T, and keep wildcards in parameters, not in return types.</p><p>And type tokens, a Class of T or a TypeReference, carry type information past erasure.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">RECAP OF 1.4</p><h2>You already wrote functional signatures</h2></div>
+<div class="row">
+<div class="col"><p class="body">Your <code>Result.map</code> took a <code>Function&lt;? super T, ? extends U&gt;</code>: it consumes a <code>T</code> and produces a <code>U</code>. That is exactly the signature of <code>Stream.map</code>.</p>
+<pre class="code xs">
+parseGuests("4")
+    .flatMap(Lab::checkLimit)
+    .map(n -&gt; n + " guests")
+    .orElse("?");
+</pre></div>
+<div class="col"><div class="card t"><p class="k-l">CARRY FORWARD</p><p>Today you'll use the same style on whole datasets: streams are pipelines of such functions, run lazily over many elements.</p></div>
+<div class="card"><p class="k-l">YOUR LAB OUTPUT</p><p><code>course.s1_4</code>: PECS utilities, <code>Result</code>, <code>TypedEventBus</code>. 38 tests in total.</p></div></div>
+</div>
+<aside class="say"><p>In the 1.4 lab you already wrote functional code without calling it that. Result dot map took a Function of question mark super T, question mark extends U: it consumes a T and produces a U. That's exactly the signature of Stream dot map. And you chained flatMap, map and orElse instead of writing try-catch blocks.</p><p>Today we apply the same style to whole datasets. A stream is a pipeline of such functions, run lazily over many elements. If your lab is done, you have 38 passing tests.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">TODAY · SECTION 1.5</p><h2>Today's plan: Functional Java and Streams</h2></div>
+<div class="g3">
+<div class="card t"><p class="k-l">THEORY VIDEO · 13 MIN</p><ul><li>Lambdas and functional interfaces</li><li>How a pipeline really executes</li><li>groupingBy, toMap, teeing</li><li>Parallel streams, Optional, gatherers</li></ul></div>
+<div class="card am"><p class="k-l">LAB · 75–100 MIN</p><ul><li>Generate booking data</li><li>Seven analytics queries, tests first</li><li>Prove how pipelines execute</li><li>Done: 53 tests pass</li></ul></div>
+<div class="card vi"><p class="k-l">SELF-CHECK · ~20 MIN</p><ul><li>10 interview questions</li><li>Answer out loud first</li><li>Then open the model answer</li><li>Misses go on your gaps list</li></ul></div>
+</div>
+<p class="call">Order: <b>theory video → lab → self-check</b>. About 1 h 48 min to 2 h 18 min in total.</p>
+<aside class="say"><p>Here's today's plan. The theory video, about thirteen minutes, covers what a lambda really is, how a stream pipeline executes element by element, how to answer real reporting questions with groupingBy, toMap and teeing, when reduce or collect is right, and when parallel streams, Optional and gatherers help. In the lab you generate booking data, write the tests first, implement seven analytics queries, and prove how pipelines execute. You're done when all fifty-three tests pass on JDK 25. Then the ten self-check questions.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= THEORY ======================= -->
+<div class="tab" data-tab="theory" data-label="Theory" data-next="Lab">
+<p class="intro">Play the video lecture. The slide under it follows the voice, so you can read along or pause on a slide. The folded transcript has everything the teacher says.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SECTION 1.5 · MODERN JAVA CORE</p><h1>Functional Java and Streams</h1></div>
+<p class="lead" style="max-width:1450px">Streams turn “loop, check, add to a map” code into a declaration of what you want. This section shows how lambdas and pipelines really run, how to answer reporting questions with collectors, and where streams, parallelism and <code>Optional</code> go wrong.</p>
+<div class="g3" style="margin-top:16px">
+<div class="card t"><h3>Lambdas</h3><p>Functional interfaces, capture, method references.</p></div>
+<div class="card t"><h3>Pipelines</h3><p>Laziness, flow, short-circuiting, collectors, reduce.</p></div>
+<div class="card t"><h3>Judgment</h3><p>Parallel streams, <code>Optional</code>, gatherers (Java 24).</p></div>
+</div>
+<aside class="say"><p>Streams let you replace “loop, check, put into a map” code with a declaration of what you want: filter the active bookings, group them by resource, sum the prices. Done well, it's shorter and easier to read. Done badly, it's slower, harder to debug, and sometimes wrong.</p><p>We'll go in three parts. Lambdas: what they really are, the functional interfaces you need, variable capture and method references. Pipelines: laziness, how elements flow, short-circuiting, collectors for real reporting questions, and reduce versus collect. And judgment: when parallel streams help or hurt, how to use Optional well, and the stream gatherers added in Java 24.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">LAMBDAS</p><h2>A lambda implements a functional interface</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">A <b>functional interface</b> has exactly one abstract method. A lambda is a compact implementation of that method; the compiler picks the interface from the target type.</p>
+<pre class="code xs">
+Predicate&lt;BookingRecord&gt; active = b -&gt; !b.cancelled();
+Function&lt;BookingRecord, String&gt; byResource = b -&gt; b.resource();
+Comparator&lt;BookingRecord&gt; cheapFirst = (a, b) -&gt;
+        a.price().compareTo(b.price());
+</pre>
+<p class="sm">Mark your own with <code>@FunctionalInterface</code> so the compiler rejects a second abstract method. Lambdas compile to <code>invokedynamic</code>, not to anonymous classes.</p>
+</div>
+<table style="align-self:flex-start;font-size:25px">
+<tr><th>Interface</th><th>Shape</th><th>Typical use</th></tr>
+<tr><td><code>Function&lt;T,R&gt;</code></td><td>T → R</td><td><code>map</code></td></tr>
+<tr><td><code>Predicate&lt;T&gt;</code></td><td>T → boolean</td><td><code>filter</code></td></tr>
+<tr><td><code>Consumer&lt;T&gt;</code></td><td>T → void</td><td><code>forEach</code></td></tr>
+<tr><td><code>Supplier&lt;T&gt;</code></td><td>() → T</td><td>lazy values, factories</td></tr>
+<tr><td><code>UnaryOperator&lt;T&gt;</code></td><td>T → T</td><td><code>replaceAll</code></td></tr>
+<tr><td><code>BinaryOperator&lt;T&gt;</code></td><td>(T,T) → T</td><td><code>reduce</code>, merge</td></tr>
+<tr><td><code>IntPredicate</code>, <code>ToIntFunction</code>…</td><td>primitive</td><td>avoid boxing</td></tr>
+</table>
+</div>
+<aside class="say"><p>A lambda isn't a new kind of object; it's a compact implementation of a functional interface, an interface with exactly one abstract method. The compiler decides which interface from the target type: when you assign b arrow not cancelled to a Predicate of BookingRecord, it becomes that predicate's test method.</p><p>Here are the interfaces from java dot util dot function you'll use daily. Function, T to R, used by map. Predicate, T to boolean, used by filter. Consumer, takes a T and returns nothing, used by forEach. Supplier, takes nothing and returns a T, for lazy values and factories. UnaryOperator and BinaryOperator are Functions whose input and output types match, used by replaceAll and reduce. And there are primitive versions, like IntPredicate and ToIntFunction, which avoid boxing ints into Integer objects in hot code.</p><p>When you write your own functional interface, annotate it with FunctionalInterface, so the compiler rejects a second abstract method. And a detail interviewers sometimes ask: lambdas aren't compiled to anonymous inner classes. They compile to an invokedynamic call that creates the implementation at runtime, which is cheaper, and a lambda that captures nothing is typically a single reused instance.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">LAMBDAS</p><h2>Capture and method references</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+int limit = 10;
+list.removeIf(b -&gt; b.guests() &gt; limit);  // OK: captures a copy
+limit = 20;                              // now compile error above
+
+int[] counter = {0};                     // the workaround people use...
+list.forEach(b -&gt; counter[0]++);         // ...and a race in parallel
+long count = list.stream().count();      // the right answer
+</pre>
+<div class="card t"><p class="k-l">WHY EFFECTIVELY FINAL</p><p>A lambda captures the <b>value</b> of a local variable, not the variable. If the local could still change, the copy and the variable would silently disagree, and a lambda running on another thread could see either.</p></div>
+</div>
+<table style="align-self:flex-start;font-size:25px">
+<tr><th>Method reference</th><th>Equivalent lambda</th></tr>
+<tr><td><code>Integer::parseInt</code> static</td><td><code>s -&gt; Integer.parseInt(s)</code></td></tr>
+<tr><td><code>BookingRecord::price</code> any instance</td><td><code>b -&gt; b.price()</code></td></tr>
+<tr><td><code>validator::check</code> this instance</td><td><code>x -&gt; validator.check(x)</code></td></tr>
+<tr><td><code>TreeMap::new</code> constructor</td><td><code>() -&gt; new TreeMap&lt;&gt;()</code></td></tr>
+</table>
+</div>
+<aside class="say"><p>A lambda can use local variables from the surrounding method, but only if they're effectively final: never reassigned after initialization. Look at the example. Using limit inside removeIf is fine. But if you reassign limit afterwards, the lambda line stops compiling.</p><p>Why this rule? A lambda captures the value of a local variable, not the variable itself. Locals live on the stack of the method, and the lambda may run later, or on another thread, after the method has returned. If the variable could still change, the lambda's copy and the variable would silently disagree. So Java simply forbids it.</p><p>You'll see people work around it with a one-element array, counter zero plus plus inside forEach. It compiles, but it's a race condition the moment the stream runs in parallel, and it's not functional style. The right answer is to let the stream compute it: count, sum or collect.</p><p>Method references are shorthand for lambdas that just call one method. There are four kinds: a static method, like Integer colon colon parseInt; an instance method of whatever object comes in, like BookingRecord colon colon price; a method on a specific object, like validator colon colon check; and a constructor, like TreeMap colon colon new.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">PIPELINES</p><h2>How a stream pipeline runs</h2></div>
+<svg width="1696" height="250" viewBox="0 0 1696 250" aria-label="Stream pipeline: a source, lazy intermediate operations filter and map, and a terminal operation; each element travels through all stages before the next element starts">
+ <g font-size="26" text-anchor="middle">
+ <rect x="0" y="40" width="300" height="100" rx="16" fill="#fff" stroke="#0F766E" stroke-width="3"/><text x="150" y="85" font-weight="700" fill="#0F172A">Source</text><text x="150" y="120" font-size="22" fill="#334155">list.stream()</text>
+ <path d="M305 90 H375" stroke="#64748B" stroke-width="4"/><path d="M370 78 L392 90 L370 102 Z" fill="#64748B"/>
+ <rect x="400" y="40" width="300" height="100" rx="16" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="550" y="85" font-weight="700" fill="#0F172A">filter</text><text x="550" y="120" font-size="22" fill="#334155">lazy</text>
+ <path d="M705 90 H775" stroke="#64748B" stroke-width="4"/><path d="M770 78 L792 90 L770 102 Z" fill="#64748B"/>
+ <rect x="800" y="40" width="300" height="100" rx="16" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="950" y="85" font-weight="700" fill="#0F172A">map</text><text x="950" y="120" font-size="22" fill="#334155">lazy</text>
+ <path d="M1105 90 H1175" stroke="#64748B" stroke-width="4"/><path d="M1170 78 L1192 90 L1170 102 Z" fill="#64748B"/>
+ <rect x="1200" y="40" width="380" height="100" rx="16" fill="#FEF3C7" stroke="#B45309" stroke-width="3"/><text x="1390" y="85" font-weight="700" fill="#0F172A">Terminal</text><text x="1390" y="120" font-size="22" fill="#334155">collect / findFirst — starts it</text>
+ <text x="848" y="210" font-size="24" fill="#334155">Element 1 goes through filter → map → terminal, then element 2 starts. No intermediate lists.</text>
+ </g>
+</svg>
+<div class="g3">
+<div class="card t"><p class="k-l">LAZY</p><p>Intermediate operations only build a recipe. Nothing runs, not even <code>peek</code>, until a terminal operation asks for results.</p></div>
+<div class="card t"><p class="k-l">VERTICAL</p><p>Elements flow one at a time through all stages (“loop fusion”), so a 3-stage pipeline is still one pass with no temporary collections.</p></div>
+<div class="card am"><p class="k-l am">SINGLE USE</p><p>A stream is consumed once. A second terminal call throws <code>IllegalStateException</code>; keep the source, not the stream.</p></div>
+</div>
+<aside class="say"><p>Let's see how a pipeline actually runs, because this is where most stream misconceptions come from.</p><p>A pipeline has three parts: a source, like list dot stream; zero or more intermediate operations, like filter and map; and exactly one terminal operation, like collect, count or findFirst.</p><p>Intermediate operations are lazy. Calling filter and map doesn't process anything; it only builds a recipe. Nothing runs, not even a peek that prints, until a terminal operation asks for results. In the lab you'll prove this with a test.</p><p>When it does run, it runs vertically. The first element travels through filter, then map, then the terminal operation, and only then does the second element start. That's called loop fusion: a three-stage pipeline is still one single pass over the data, and no intermediate lists are created between stages. People who imagine that filter produces a full filtered list, then map produces another list, get the performance and the side-effect order wrong.</p><p>And a stream can be consumed only once. Calling a second terminal operation throws IllegalStateException. Keep the source collection around, not the stream.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">PIPELINES</p><h2>Stateless, stateful and short-circuiting operations</h2></div>
+<table style="font-size:25px">
+<tr><th style="width:20%">Kind</th><th style="width:38%">Examples</th><th>What it costs</th></tr>
+<tr><td><b>Stateless</b></td><td><code>filter</code>, <code>map</code>, <code>flatMap</code>, <code>peek</code></td><td>Handles each element alone; streams perfectly</td></tr>
+<tr><td><b>Stateful</b></td><td><code>sorted</code>, <code>distinct</code></td><td>Must see many or all elements first: buffers them in memory</td></tr>
+<tr><td><b>Short-circuit</b></td><td><code>limit</code>, <code>findFirst</code>, <code>anyMatch</code>, <code>takeWhile</code></td><td>Stops early, so it works even on infinite streams</td></tr>
+</table>
+<div class="row">
+<pre class="code xs">
+Stream.of(1, 5, 12, 7, 30)
+      .filter(i -&gt; i &gt; 10)
+      .map(i -&gt; i * 2)
+      .findFirst();   // 24: never touches 7 or 30
+</pre>
+<pre class="code xs">
+Stream.iterate(1, n -&gt; n * 2)  // infinite
+      .limit(10)               // needed!
+      .toList();
+</pre>
+</div>
+<p class="sm">Put cheap, selective <code>filter</code>s first and stateful operations as late as possible. <code>sorted().findFirst()</code> forces the whole stream into memory; <code>min(comparator)</code> doesn't.</p>
+<aside class="say"><p>Operations fall into three groups, and knowing them explains performance.</p><p>Stateless operations, filter, map, flatMap and peek, look at each element on its own. They stream perfectly with no extra memory.</p><p>Stateful operations need to see many or all elements before they can emit anything. Sorted can't output the first element until it has seen every element, and distinct has to remember everything it has already emitted. Both buffer data in memory.</p><p>Short-circuiting operations can stop early: limit, findFirst, anyMatch, takeWhile. In the example, findFirst returns 24 after touching only one, five and twelve; seven and thirty are never processed. That's also what makes infinite streams usable: Stream dot iterate starting at one, doubling forever, is fine as long as a limit cuts it off. Without the limit, toList would never finish.</p><p>Two practical rules. Put cheap, selective filters first, so fewer elements reach expensive steps. And keep stateful operations as late as possible. A classic mistake is sorted followed by findFirst to get the smallest element: that forces the whole stream into memory and sorts it, while min with a comparator does a single pass.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">PIPELINES</p><h2>Collectors I: grouping and partitioning</h2></div>
+<div class="row">
+<pre class="code xs wide">
+// revenue per resource, sorted by name, cancelled excluded
+Map&lt;String, BigDecimal&gt; revenue = bookings.stream()
+    .filter(b -&gt; !b.cancelled())
+    .collect(groupingBy(BookingRecord::resource,      // key
+                        TreeMap::new,                 // map type
+                        reducing(BigDecimal.ZERO,     // downstream
+                                 BookingRecord::price,
+                                 BigDecimal::add)));
+
+// which customers used each resource
+groupingBy(BookingRecord::resource,
+           mapping(BookingRecord::customer, toSet()))
+
+// cancelled vs active counts — always both keys
+partitioningBy(BookingRecord::cancelled, counting())
+</pre>
+<div class="col">
+<div class="card t"><p class="k-l">GROUPINGBY</p><p>A classifier gives the key; a <b>downstream collector</b> decides what each group becomes: <code>counting()</code>, <code>summingInt</code>, <code>averagingInt</code>, <code>mapping</code>, <code>reducing</code>, <code>maxBy</code>, <code>toSet()</code>.</p></div>
+<div class="card t"><p class="k-l">PARTITIONINGBY</p><p>A special grouping by a predicate: exactly two keys, <code>true</code> and <code>false</code>, present even when a side is empty.</p></div>
+<p class="sm">Default map type is <code>HashMap</code>: no order. Pass <code>TreeMap::new</code> when reports need sorting.</p>
+</div>
+</div>
+<aside class="say"><p>Collectors are where streams pay off for backend work, because reporting questions are mostly grouping questions.</p><p>Take “revenue per resource, sorted by name, excluding cancelled bookings”. Filter out the cancelled ones, then collect with groupingBy. groupingBy takes up to three arguments. The classifier gives each element's key, here the resource. The optional map factory picks the map type, here a TreeMap so the report is sorted. And the downstream collector decides what each group turns into. Without one, each group becomes a list. Here we use reducing, starting from BigDecimal dot ZERO, mapping each booking to its price and adding them up.</p><p>Downstream collectors are composable. Counting, summingInt, averagingInt, maxBy, toSet, and mapping, which transforms elements before collecting them, like “which customers used each resource”: group by resource, mapping each booking to its customer, into a set.</p><p>partitioningBy is a special case of grouping by a boolean predicate. It always produces exactly two keys, true and false, even when one side is empty, which makes it nicer than groupingBy for yes-or-no splits.</p><p>And remember: the default map is a HashMap, with no order. If the report is shown to people or compared in tests, pass TreeMap colon colon new.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">PIPELINES</p><h2>Collectors II: toMap, teeing and joining</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+// throws IllegalStateException on a duplicate key
+names.stream().collect(toMap(n -&gt; n.charAt(0), n -&gt; n));
+
+// merge function decides what happens on a clash
+bookings.stream().collect(toMap(
+    BookingRecord::customer,
+    BookingRecord::price,
+    BigDecimal::add));            // total spend per customer
+</pre>
+<pre class="code xs">
+// two collectors, one pass (Java 12)
+prices.collect(teeing(minBy(naturalOrder()),
+                      maxBy(naturalOrder()),
+                      (min, max) -&gt; new PriceRange(...)));
+</pre>
+</div>
+<div class="col">
+<div class="card rd"><p class="k-l rd">TOMAP TRAPS</p><p>Duplicate keys throw unless you pass a merge function. Null <b>values</b> throw a <code>NullPointerException</code>, unlike <code>HashMap.put</code>.</p></div>
+<div class="card t"><p class="k-l">JOINING</p><p><code>joining(", ", "[", "]")</code> builds a string with a delimiter, prefix and suffix, using one <code>StringBuilder</code>.</p></div>
+<div class="card"><p class="k-l">TOLIST() VS COLLECT(TOLIST())</p><p><code>stream.toList()</code> (Java 16) is unmodifiable. <code>Collectors.toList()</code> currently returns an <code>ArrayList</code>, but promises nothing.</p></div>
+</div>
+</div>
+<aside class="say"><p>Three more collectors you'll use constantly.</p><p>toMap builds a map from a key function and a value function. Two traps. If two elements produce the same key, it throws IllegalStateException, because it refuses to guess which value you want. Pass a merge function as the third argument, and it decides. In the example, BigDecimal colon colon add turns toMap into “total spend per customer”. The second trap: toMap throws a NullPointerException on a null value, which HashMap dot put would accept.</p><p>teeing, added in Java 12, runs two collectors over the same elements in a single pass and combines their results with a function. Here: minimum and maximum price at once, combined into a PriceRange record.</p><p>joining builds a string with a delimiter, and optionally a prefix and suffix, using one StringBuilder internally.</p><p>And a frequent interview detail: stream dot toList, from Java 16, returns an unmodifiable list. Collectors dot toList today returns an ArrayList, but its documentation promises nothing about mutability, so don't rely on being able to add to it.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">PIPELINES</p><h2>flatMap, reduce or collect, and boxing</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+// one order → many items: flatten nested data
+orders.stream().flatMap(o -&gt; o.items().stream())
+
+// reduce: combine IMMUTABLE values
+BigDecimal total = prices.reduce(BigDecimal.ZERO, BigDecimal::add);
+
+// collect: fill a MUTABLE container
+List&lt;String&gt; ids = stream.collect(ArrayList::new,
+                                  ArrayList::add,
+                                  ArrayList::addAll);
+
+// primitive streams: no Integer boxing
+IntSummaryStatistics s = bookings.stream()
+    .mapToInt(BookingRecord::minutes)
+    .summaryStatistics();   // count, min, max, avg, sum
+</pre>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">REDUCE</p><p>Combining creates a new value: sums, max, <code>BigDecimal</code>. Neutral identity, associative function.</p></div>
+<div class="card am"><p class="k-l am">DON'T REDUCE INTO A LIST</p><p>Copying a list per element is O(n²). Mutable results belong in <code>collect</code>.</p></div>
+<div class="card t"><p class="k-l">AVOID BOXING</p><p><code>mapToInt</code>, <code>IntStream</code> and <code>sum()</code> work on raw <code>int</code>s, no object per number.</p></div>
+</div>
+</div>
+<aside class="say"><p>A few more tools. flatMap flattens nested structures: each order maps to a stream of its items, and flatMap concatenates them into one stream of items.</p><p>reduce and collect are both terminal operations that combine elements, and choosing the right one matters. reduce is for immutable values, where combining two values creates a new value: sums, maximums, BigDecimal totals. Its identity must be neutral, zero for addition, and its function must be associative, or a parallel stream gives a different answer than a sequential one.</p><p>A classic anti-pattern is using reduce to build a list, where each step copies the list and adds one element. That's O(n squared) copying. Mutable results belong in collect, which gives each thread its own container and merges them at the end. That's what toList and groupingBy do under the hood.</p><p>And avoid boxing in numeric work. A Stream of Integer allocates an object per number. mapToInt switches to an IntStream of raw ints, where sum, average and summaryStatistics work without allocation. summaryStatistics gives you count, min, max, average and sum in one pass.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">JUDGMENT</p><h2>Parallel streams: when they help, when they hurt</h2></div>
+<div class="row">
+<div class="card t"><h3>Helps when all are true</h3><ul>
+<li>Many elements (tens of thousands or more)</li>
+<li>Real CPU work per element</li>
+<li>A source that splits well: <code>ArrayList</code>, arrays, <code>IntStream.range</code></li>
+<li>No shared mutable state; cheap merging</li>
+</ul></div>
+<div class="card rd"><h3>Hurts when</h3><ul>
+<li>Work is I/O or blocking: it starves the shared <b>common ForkJoinPool</b>, used by the whole JVM</li>
+<li>Source splits badly: <code>LinkedList</code>, <code>Stream.iterate</code>, I/O lines</li>
+<li>Order matters: <code>findFirst</code>, <code>limit</code> on ordered data cost extra</li>
+<li>Side effects into shared collections: races</li>
+</ul></div>
+</div>
+<div class="call">Rule: a parallel stream is a performance optimization. Keep it sequential until a benchmark (JMH, Section 3.6) proves a win on production-like data. For I/O fan-out use executors or virtual threads (Chapter 2).</div>
+<aside class="say"><p>Adding parallel to a stream is one word, which makes it tempting. Here's when it actually helps. All of these should be true: many elements, at least tens of thousands; real CPU work per element; a source that splits evenly, like an ArrayList, an array or IntStream dot range; no shared mutable state; and a cheap way to merge partial results.</p><p>And here's when it hurts. Parallel streams run on the common ForkJoinPool, one shared pool for the whole JVM, sized to the number of CPU cores. If your lambdas do I/O, like calling a service or a database, they block those few threads, and every other part of the application that uses the common pool stalls too. Sources that split badly, like LinkedList, Stream dot iterate or lines read from a file, give little parallelism. Order-sensitive operations like findFirst and limit on ordered data have to coordinate between threads, which costs extra. And side effects into shared collections from forEach become race conditions.</p><p>So the rule: parallel streams are a performance optimization. Keep streams sequential until a proper benchmark on production-like data proves a gain; we'll do that with JMH in Section 3.6. For I/O fan-out, like calling five services at once, use executors or virtual threads, which we cover in Chapter 2.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">JUDGMENT</p><h2>Optional: a return type for “maybe no result”</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+Optional&lt;Booking&gt; findById(BookingId id);   // the intended use
+
+String name = repo.findById(id)
+    .map(Booking::customer)
+    .filter(c -&gt; !c.isBlank())
+    .orElse("guest");
+
+Booking b = repo.findById(id)
+    .orElseThrow(() -&gt; new NotFoundException(id));
+</pre>
+<div class="card am"><p class="k-l am">ORELSE VS ORELSEGET</p><p><code>orElse(createDefault())</code> <b>always</b> evaluates its argument. <code>orElseGet(this::createDefault)</code> only calls it when empty. Use <code>orElseGet</code> when the default is expensive.</p></div>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">DO</p><p>Return <code>Optional</code> from lookups that can legitimately find nothing. Chain <code>map</code>, <code>flatMap</code>, <code>filter</code>, <code>orElse</code>, <code>orElseThrow</code>.</p></div>
+<div class="card rd"><p class="k-l rd">DON'T</p><p>Use it for fields, method parameters or collection elements; return <code>Optional</code> holding a collection (return an empty collection); call <code>get()</code> without checking; write <code>Optional.of(maybeNull)</code> (use <code>ofNullable</code>).</p></div>
+</div>
+</div>
+<aside class="say"><p>Optional was designed for one job: a return type for methods that may legitimately have no result, like findById. It forces the caller to decide what happens when nothing is found, instead of getting a surprise NullPointerException later.</p><p>Use it by chaining: map the booking to its customer, filter out blank names, and fall back to “guest”. Or orElseThrow with your own exception when absence is an error.</p><p>One subtle difference interviewers like. orElse with a method call always evaluates that call, even when the Optional has a value. orElseGet takes a supplier and only calls it when the Optional is empty. If the default is expensive, like a database query or creating a big object, use orElseGet.</p><p>And the don'ts. Don't use Optional for fields, method parameters or collection elements: it adds an allocation and complexity, and the JDK designers explicitly advise against it. Don't return an Optional of a list; return an empty list. Don't call get without checking; use orElseThrow, which says what it does. And never write Optional dot of with something that might be null, because that throws; use ofNullable.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">JUDGMENT</p><h2>Stream gatherers (Java 24): custom intermediate operations</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">Collectors customize the <b>end</b> of a pipeline. Until Java 24 you couldn't add your own <b>middle</b> step: windows, running totals, “group consecutive equal items”. <code>Stream.gather</code> fixes that.</p>
+<pre class="code xs">
+// 7-day moving average of bookings per day
+perDay.values().stream()
+      .gather(Gatherers.windowSliding(7))  // [d1..d7], [d2..d8]...
+      .map(week -&gt; average(week))
+      .toList();
+
+// running revenue: 10, 30, 60
+prices.stream().gather(Gatherers.scan(() -&gt; 0, Integer::sum))
+</pre>
+</div>
+<table style="align-self:flex-start;font-size:25px">
+<tr><th>Built-in gatherer</th><th>Does</th></tr>
+<tr><td><code>windowFixed(n)</code></td><td>Batches of n: [1,2,3], [4,5,6]</td></tr>
+<tr><td><code>windowSliding(n)</code></td><td>Overlapping windows</td></tr>
+<tr><td><code>scan(init, f)</code></td><td>Emits every running result</td></tr>
+<tr><td><code>fold(init, f)</code></td><td>Emits only the final result</td></tr>
+<tr><td><code>mapConcurrent(n, f)</code></td><td>Maps on virtual threads, at most n at a time, keeps order</td></tr>
+</table>
+</div>
+<aside class="say"><p>The newest piece: stream gatherers, final since Java 24, so available on our Java 25 baseline.</p><p>Collectors let you customize the end of a pipeline. But until Java 24 you couldn't write your own step in the middle. Things like sliding windows, running totals or grouping consecutive equal elements were awkward, usually solved by collecting everything into a list and looping. Stream dot gather adds custom intermediate operations.</p><p>The JDK ships useful ones in the Gatherers class. windowFixed splits the stream into batches of n, perfect for sending records to a database in batches of 500. windowSliding gives overlapping windows, like a seven-day moving average. scan emits every running result, like a running revenue total of ten, thirty, sixty. fold emits only the final result. And mapConcurrent maps elements on virtual threads with at most n in flight, keeping the original order, which is a neat way to call a slow service for each element with bounded concurrency.</p><p>You can also write your own Gatherer, with an initializer, an integrator and a finisher. In the lab you'll use windowSliding and scan; those two tests need Java 24 or newer.</p></aside>
+</section>
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SUMMARY</p><h2>What to say in an interview</h2></div>
+<div class="g2">
+<div class="card"><p>A lambda implements a functional interface chosen by the target type; captured locals must be effectively final because the value is copied.</p></div>
+<div class="card"><p>Pipelines are lazy and vertical: nothing runs until a terminal operation, elements flow one at a time, short-circuit ops stop early, streams are single-use.</p></div>
+<div class="card"><p><code>groupingBy</code> + downstream collectors answer reporting questions; <code>toMap</code> needs a merge function for duplicate keys; <code>teeing</code> combines two results in one pass.</p></div>
+<div class="card"><p><code>reduce</code> for immutable values with an associative function, <code>collect</code> for mutable containers; use primitive streams to avoid boxing.</p></div>
+<div class="card"><p>Parallel streams only for large, CPU-bound, splittable work without shared state, proven by a benchmark; never for blocking I/O.</p></div>
+<div class="card"><p><code>Optional</code> is for return values only; prefer <code>orElseGet</code> for expensive defaults. Gatherers add custom middle steps (Java 24).</p></div>
+</div>
+<aside class="say"><p>Here's what to say in an interview. A lambda implements a functional interface chosen by the target type, and captured local variables must be effectively final because the lambda copies their value.</p><p>Pipelines are lazy and vertical: nothing runs until a terminal operation, elements flow one at a time, short-circuiting operations stop early, and a stream can be used only once.</p><p>groupingBy with downstream collectors answers reporting questions. toMap needs a merge function for duplicate keys, and teeing combines two results in one pass. Use reduce for immutable values with an associative function, collect for mutable containers, and primitive streams to avoid boxing.</p><p>Parallel streams only for large, CPU-bound, well-splitting work without shared state, proven by a benchmark, and never for blocking I/O.</p><p>Optional is for return values; prefer orElseGet for expensive defaults. And gatherers, since Java 24, add custom intermediate steps like sliding windows. Now open the lab: you'll answer seven reporting questions over a hundred thousand bookings.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= LAB ======================= -->
+<div class="tab" data-tab="lab" data-label="Lab" data-next="Self-check">
+<div class="prose">
+<h3>Lab 1.5 — Booking analytics with streams and collectors</h3>
+<p>You will generate a deterministic dataset of bookings, answer seven reporting questions with one stream pipeline each, prove how pipelines execute with tests, and use two Java 24 gatherers. Package: <code>course.s1_5</code>. Time: 75–100 minutes.</p>
+<table><tr><th>You will build</th><th>It proves</th></tr>
+<tr><td><code>BookingRecord</code>, <code>BookingData</code></td><td>A reproducible dataset for analytics (same seed, same data).</td></tr>
+<tr><td><code>BookingAnalytics</code> (7 queries)</td><td>Collectors answer real reporting questions in one pass each.</td></tr>
+<tr><td><code>StreamMechanicsTest</code></td><td>Laziness, vertical flow, short-circuiting, single use, <code>toMap</code> rules, <code>Optional</code>.</td></tr>
+<tr><td><code>RollingStatsJdk25</code></td><td>Sliding windows and running totals with gatherers.</td></tr></table>
+
+<div class="step"><b>1</b><h3>Model and generate the data</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_5/BookingRecord.java">package course.s1_5;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+/** One row of booking history, used as the dataset for the analytics lab. */
+public record BookingRecord(String id, String resource, String customer, LocalDate date,
+                            int minutes, BigDecimal price, boolean cancelled) {
+}</pre>
+<pre class="code" data-file="src/main/java/course/s1_5/BookingData.java">package course.s1_5;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Random;
+import java.util.stream.IntStream;
+
+/** Deterministic sample data: the same seed always produces the same bookings. */
+public final class BookingData {
+    private BookingData() {}
+
+    static final List&lt;String&gt; RESOURCES = List.of("court-1", "court-2", "studio", "room-a");
+    static final List&lt;String&gt; CUSTOMERS = List.of("ann", "bo", "cy", "dee", "ed", "fay");
+
+    public static List&lt;BookingRecord&gt; generate(int count, long seed) {
+        Random rnd = new Random(seed);
+        LocalDate start = LocalDate.of(2026, 12, 1);
+        return IntStream.range(0, count)
+                .mapToObj(i -&gt; new BookingRecord(
+                        "b" + i,
+                        RESOURCES.get(rnd.nextInt(RESOURCES.size())),
+                        CUSTOMERS.get(rnd.nextInt(CUSTOMERS.size())),
+                        start.plusDays(rnd.nextInt(28)),
+                        30 * (1 + rnd.nextInt(4)),                       // 30..120 minutes
+                        BigDecimal.valueOf(10 + rnd.nextInt(91)),        // 10..100
+                        rnd.nextInt(10) == 0))                           // ~10% cancelled
+                .toList();
+    }
+}</pre>
+<div class="why"><b>Why a fixed seed:</b> <code>new Random(seed)</code> produces the same sequence every run, so tests on a 100,000-row dataset are repeatable. Prices use <code>BigDecimal.valueOf(long)</code>, never <code>new BigDecimal(double)</code> (1.2).</div>
+
+<div class="step"><b>2</b><h3>Write the tests first, on a tiny dataset</h3></div>
+<p>Write the expected answers for five hand-made bookings before you write any query. With five rows you can verify every expected number by eye; the large dataset is used only to cross-check totals.</p>
+<pre class="code" data-file="src/test/java/course/s1_5/BookingAnalyticsTest.java">package course.s1_5;
+
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class BookingAnalyticsTest {
+
+    static BookingRecord b(String id, String res, String cust, int day, int min, int price, boolean cancelled) {
+        return new BookingRecord(id, res, cust, LocalDate.of(2026, 12, day), min, BigDecimal.valueOf(price), cancelled);
+    }
+
+    // A tiny hand-made dataset: every expected value can be checked by eye.
+    static final List&lt;BookingRecord&gt; DATA = List.of(
+            b("b1", "court-1", "ann", 1, 60, 40, false),
+            b("b2", "court-1", "bo", 1, 30, 20, false),
+            b("b3", "studio", "ann", 2, 90, 70, false),
+            b("b4", "studio", "cy", 2, 60, 50, true),      // cancelled
+            b("b5", "court-1", "cy", 3, 120, 80, false));
+
+    @Test
+    void revenueByResourceIgnoresCancelled() {
+        assertEquals(Map.of("court-1", BigDecimal.valueOf(140), "studio", BigDecimal.valueOf(70)),
+                BookingAnalytics.revenueByResource(DATA));
+    }
+
+    @Test
+    void topCustomersBySpend() {
+        // ann 110, cy 80 (the cancelled 50 doesn't count), bo 20
+        assertEquals(List.of("ann", "cy"), BookingAnalytics.topCustomers(DATA, 2));
+    }
+
+    @Test
+    void partitioningAlwaysHasBothKeys() {
+        Map&lt;Boolean, Long&gt; p = BookingAnalytics.cancelledVsActive(DATA);
+        assertEquals(1L, p.get(true));
+        assertEquals(4L, p.get(false));
+        assertEquals(Map.of(true, 0L, false, 0L), BookingAnalytics.cancelledVsActive(List.of()));
+    }
+
+    @Test
+    void groupingWithMappingDownstream() {
+        assertEquals(Map.of("court-1", Set.of("ann", "bo", "cy"), "studio", Set.of("ann", "cy")),
+                BookingAnalytics.customersByResource(DATA));
+    }
+
+    @Test
+    void busiestDayAndEmptyInput() {
+        assertEquals(LocalDate.of(2026, 12, 1), BookingAnalytics.busiestDay(DATA).orElseThrow());
+        assertTrue(BookingAnalytics.busiestDay(List.of()).isEmpty());
+    }
+
+    @Test
+    void teeingAndAveragingAndJoining() {
+        assertEquals(new BookingAnalytics.PriceRange(BigDecimal.valueOf(20), BigDecimal.valueOf(80)),
+                BookingAnalytics.priceRange(DATA));
+        assertEquals(70.0, BookingAnalytics.averageMinutes(DATA).get("court-1"), 0.001);
+        assertEquals("[b4]", BookingAnalytics.cancelledIds(DATA, "cy"));
+    }
+
+    @Test
+    void worksOnALargeGeneratedDataset() {
+        List&lt;BookingRecord&gt; big = BookingData.generate(100_000, 42);
+        BigDecimal total = BookingAnalytics.revenueByResource(big).values().stream()
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal direct = big.stream().filter(r -&gt; !r.cancelled()).map(BookingRecord::price)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(direct, total);
+        assertEquals(BookingData.generate(100_000, 42), big);    // deterministic
+    }
+}</pre>
+
+<div class="step"><b>3</b><h3>Implement the seven queries</h3></div>
+<p>Make each method a single pipeline. Try each one yourself before opening the reference.</p>
+<details class="sol"><summary>Show the reference implementation</summary>
+<pre class="code" data-file="src/main/java/course/s1_5/BookingAnalytics.java">package course.s1_5;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+
+import static java.util.stream.Collectors.*;
+
+/** Reporting queries over booking history, each one a single stream pipeline. */
+public final class BookingAnalytics {
+    private BookingAnalytics() {}
+
+    private static final Predicate&lt;BookingRecord&gt; ACTIVE = b -&gt; !b.cancelled();
+
+    /** Revenue per resource, sorted by resource name. groupingBy + a reducing downstream. */
+    public static Map&lt;String, BigDecimal&gt; revenueByResource(List&lt;BookingRecord&gt; all) {
+        return all.stream()
+                .filter(ACTIVE)
+                .collect(groupingBy(BookingRecord::resource, TreeMap::new,
+                        reducing(BigDecimal.ZERO, BookingRecord::price, BigDecimal::add)));
+    }
+
+    /** The n customers who spent the most, highest first. */
+    public static List&lt;String&gt; topCustomers(List&lt;BookingRecord&gt; all, int n) {
+        Map&lt;String, BigDecimal&gt; spend = all.stream()
+                .filter(ACTIVE)
+                .collect(toMap(BookingRecord::customer, BookingRecord::price, BigDecimal::add));
+        return spend.entrySet().stream()
+                .sorted(Map.Entry.&lt;String, BigDecimal&gt;comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .limit(n)
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
+    /** true -&gt; cancelled count, false -&gt; active count. partitioningBy always has both keys. */
+    public static Map&lt;Boolean, Long&gt; cancelledVsActive(List&lt;BookingRecord&gt; all) {
+        return all.stream().collect(partitioningBy(BookingRecord::cancelled, counting()));
+    }
+
+    /** Which customers used each resource: groupingBy + mapping to a sorted set. */
+    public static Map&lt;String, Set&lt;String&gt;&gt; customersByResource(List&lt;BookingRecord&gt; all) {
+        return all.stream().collect(groupingBy(BookingRecord::resource, TreeMap::new,
+                mapping(BookingRecord::customer, toCollection(TreeSet::new))));
+    }
+
+    /** The day with the most active bookings (earliest day wins a tie). */
+    public static Optional&lt;LocalDate&gt; busiestDay(List&lt;BookingRecord&gt; all) {
+        return all.stream()
+                .filter(ACTIVE)
+                .collect(groupingBy(BookingRecord::date, TreeMap::new, counting()))
+                .entrySet().stream()
+                .max(Map.Entry.&lt;LocalDate, Long&gt;comparingByValue()
+                        .thenComparing(Map.Entry.&lt;LocalDate, Long&gt;comparingByKey().reversed()))
+                .map(Map.Entry::getKey);
+    }
+
+    public record PriceRange(BigDecimal min, BigDecimal max) {}
+
+    /** teeing (Java 12): run two collectors over one pass and combine their results. */
+    public static PriceRange priceRange(List&lt;BookingRecord&gt; all) {
+        return all.stream()
+                .map(BookingRecord::price)
+                .collect(teeing(
+                        minBy(Comparator.&lt;BigDecimal&gt;naturalOrder()),
+                        maxBy(Comparator.&lt;BigDecimal&gt;naturalOrder()),
+                        (min, max) -&gt; new PriceRange(min.orElseThrow(), max.orElseThrow())));
+    }
+
+    /** Average duration per resource in minutes. */
+    public static Map&lt;String, Double&gt; averageMinutes(List&lt;BookingRecord&gt; all) {
+        return all.stream().filter(ACTIVE)
+                .collect(groupingBy(BookingRecord::resource, TreeMap::new, averagingInt(BookingRecord::minutes)));
+    }
+
+    /** Comma-separated ids of one customer's cancelled bookings. */
+    public static String cancelledIds(List&lt;BookingRecord&gt; all, String customer) {
+        return all.stream()
+                .filter(b -&gt; b.customer().equals(customer) &amp;&amp; b.cancelled())
+                .map(BookingRecord::id)
+                .collect(Collectors.joining(", ", "[", "]"));
+    }
+}</pre>
+</details>
+<div class="why"><b>Why <code>topCustomers</code> uses two pipelines:</b> the first aggregates spend per customer (<code>toMap</code> with <code>BigDecimal::add</code> as the merge function); the second sorts the aggregated entries. You can't sort by a total before it exists. The <code>thenComparing</code> by name makes ties deterministic.</div>
+<div class="why"><b>Why <code>Comparator.&lt;BigDecimal&gt;naturalOrder()</code> in <code>priceRange</code>:</b> inside <code>teeing</code>, inference has too little context to pick the type for both collectors, and <code>javac</code> fails with “incompatible upper bounds”. An explicit type witness (1.4) fixes it.</div>
+
+<div class="step"><b>4</b><h3>Prove how pipelines execute</h3></div>
+<pre class="code" data-file="src/test/java/course/s1_5/StreamMechanicsTest.java">package course.s1_5;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class StreamMechanicsTest {
+
+    @Test
+    void nothingRunsWithoutATerminalOperation() {
+        List&lt;String&gt; log = new ArrayList&lt;&gt;();
+        Stream&lt;Integer&gt; s = Stream.of(1, 2, 3).peek(i -&gt; log.add("saw " + i));
+        assertTrue(log.isEmpty());                 // lazy: only a recipe so far
+        s.toList();
+        assertEquals(3, log.size());
+    }
+
+    @Test
+    void elementsFlowOneByOneAndShortCircuit() {
+        List&lt;String&gt; log = new ArrayList&lt;&gt;();
+        Optional&lt;Integer&gt; firstBig = Stream.of(1, 5, 12, 7, 30)
+                .peek(i -&gt; log.add("filter " + i))
+                .filter(i -&gt; i &gt; 10)
+                .peek(i -&gt; log.add("map " + i))
+                .map(i -&gt; i * 2)
+                .findFirst();
+        assertEquals(24, firstBig.orElseThrow());
+        // Vertical, element by element, and it stops at 12: 7 and 30 are never touched.
+        assertEquals(List.of("filter 1", "filter 5", "filter 12", "map 12"), log);
+    }
+
+    @Test
+    void aStreamCanBeConsumedOnce() {
+        Stream&lt;String&gt; s = Stream.of("a");
+        s.count();
+        assertThrows(IllegalStateException.class, s::count);
+    }
+
+    @Test
+    void toMapFailsOnDuplicateKeysUnlessYouMerge() {
+        List&lt;String&gt; names = List.of("ann", "amy", "bo");
+        assertThrows(IllegalStateException.class,
+                () -&gt; names.stream().collect(Collectors.toMap(n -&gt; n.charAt(0), n -&gt; n)));
+        Map&lt;Character, String&gt; merged = names.stream()
+                .collect(Collectors.toMap(n -&gt; n.charAt(0), n -&gt; n, (a, b) -&gt; a + "," + b));
+        assertEquals("ann,amy", merged.get('a'));
+    }
+
+    @Test
+    void flatMapFlattensNestedStructures() {
+        record Order(List&lt;String&gt; items) {}
+        List&lt;Order&gt; orders = List.of(new Order(List.of("x", "y")), new Order(List.of("z")));
+        assertEquals(List.of("x", "y", "z"), orders.stream().flatMap(o -&gt; o.items().stream()).toList());
+    }
+
+    @Test
+    void optionalIsForReturnValues() {
+        Optional&lt;String&gt; none = Optional.empty();
+        assertEquals("guest", none.map(String::toUpperCase).orElse("guest"));
+        assertEquals("ANN", Optional.of("ann").map(String::toUpperCase).orElseGet(() -&gt; "never called"));
+        assertThrows(java.util.NoSuchElementException.class, none::orElseThrow);
+    }
+}</pre>
+<div class="warn"><b>Note:</b> <code>peek</code> is for debugging and for tests like these. Don't put business logic in it: a stream implementation may skip it when it can compute the result without visiting elements (for example <code>count()</code> on a sized source).</div>
+
+<div class="step"><b>5</b><h3>Gatherers (JDK 24+)</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_5/RollingStatsJdk25.java">package course.s1_5;
+
+// Requires JDK 24+ (Stream Gatherers, JEP 485). The course baseline is JDK 25.
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.stream.Gatherers;
+
+import static java.util.stream.Collectors.counting;
+import static java.util.stream.Collectors.groupingBy;
+
+public final class RollingStatsJdk25 {
+    private RollingStatsJdk25() {}
+
+    /** Bookings per day, then a 7-day sliding window: one average per window. */
+    public static List&lt;Double&gt; sevenDayAverages(List&lt;BookingRecord&gt; all) {
+        Map&lt;LocalDate, Long&gt; perDay = all.stream()
+                .collect(groupingBy(BookingRecord::date, TreeMap::new, counting()));
+        return perDay.values().stream()
+                .gather(Gatherers.windowSliding(7))                 // [d1..d7], [d2..d8], ...
+                .map(week -&gt; week.stream().mapToLong(Long::longValue).average().orElse(0))
+                .toList();
+    }
+
+    /** Running total of revenue in booking order: scan emits every intermediate result. */
+    public static List&lt;Integer&gt; runningRevenue(List&lt;Integer&gt; prices) {
+        return prices.stream()
+                .gather(Gatherers.scan(() -&gt; 0, Integer::sum))
+                .toList();
+    }
+}</pre>
+<pre class="code" data-file="src/test/java/course/s1_5/RollingStatsJdk25Test.java">package course.s1_5;
+
+// Requires JDK 24+ (Stream Gatherers).
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class RollingStatsJdk25Test {
+
+    @Test
+    void scanEmitsEveryRunningTotal() {
+        assertEquals(List.of(10, 30, 60), RollingStatsJdk25.runningRevenue(List.of(10, 20, 30)));
+    }
+
+    @Test
+    void slidingWindowsOverTwentyEightDays() {
+        List&lt;BookingRecord&gt; data = BookingData.generate(5_000, 7);
+        // 28 days of data -&gt; 28 - 7 + 1 = 22 seven-day windows
+        assertEquals(22, RollingStatsJdk25.sevenDayAverages(data).size());
+    }
+}</pre>
+<div class="why"><b>Why 22 windows:</b> the generator spreads bookings over 28 days. Sliding windows of 7 over 28 values give 28 − 7 + 1 = 22 windows.</div>
+
+<div class="step"><b>6</b><h3>Run everything</h3></div>
+<pre class="code" data-lang="sh">mvn test
+# Expected: Tests run: 53, Failures: 0  (38 earlier + 15 from 1.5)</pre>
+<div class="done"><h4>Done when</h4><ul>
+<li>All 53 tests pass on JDK 25.</li>
+<li>You can explain the log <code>[filter 1, filter 5, filter 12, map 12]</code> in one sentence.</li>
+<li>You can write <code>groupingBy(key, TreeMap::new, downstream)</code> from memory and name four downstream collectors.</li></ul></div>
+<h3>Stretch tasks</h3>
+<ul>
+<li>Add <code>revenueByResourceAndMonth</code> returning <code>Map&lt;String, Map&lt;YearMonth, BigDecimal&gt;&gt;</code> with a nested <code>groupingBy</code>.</li>
+<li>Time <code>revenueByResource</code> on 5,000,000 rows sequentially and with <code>.parallelStream()</code> using <code>System.nanoTime()</code> (warm up first). Note the speed-up and your core count; JMH in 3.6 will measure it properly.</li>
+<li>Rewrite <code>topCustomers</code> without streams, with loops and a <code>HashMap</code>. Compare readability and line count honestly.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================= SELF-CHECK ======================= -->
+<div class="tab" data-tab="check" data-label="Self-check">
+<p class="intro">Answer each question out loud first, then open the model answer.</p>
+<details class="qa"><summary>What is a functional interface, and how does the compiler type a lambda?</summary><div><p>An interface with exactly one abstract method (default and static methods don't count). A lambda has no type of its own: the compiler takes the target type, such as a variable, parameter or return type, and the lambda becomes the implementation of that interface's method. Lambdas compile to <code>invokedynamic</code>, not anonymous classes.</p></div></details>
+<details class="qa"><summary>Why must captured local variables be effectively final?</summary><div><p>A lambda captures the value of a local, not the variable, because locals live on the method's stack while the lambda may run later or on another thread. If the variable could still change, the lambda's copy and the variable would disagree. Fields and array elements aren't restricted, which is why workarounds like <code>int[] counter</code> exist, and why they cause races.</p></div></details>
+<details class="qa"><summary>What does "streams are lazy" mean in practice?</summary><div><p>Intermediate operations only build a pipeline; no element is processed until a terminal operation runs. Then elements flow vertically, one at a time through all stages, without intermediate collections, and short-circuiting terminals like <code>findFirst</code> stop as soon as they have an answer.</p></div></details>
+<details class="qa"><summary>Which stream operations are stateful, and why does it matter?</summary><div><p><code>sorted</code> and <code>distinct</code> (and <code>limit</code>/<code>skip</code> on ordered parallel streams) must see many or all elements before emitting, so they buffer data in memory and block streaming. Keep them late in the pipeline; use <code>min</code>/<code>max</code> instead of <code>sorted().findFirst()</code>.</p></div></details>
+<details class="qa"><summary>How would you compute revenue per resource with streams?</summary><div><p><code>bookings.stream().filter(b -&gt; !b.cancelled()).collect(groupingBy(BookingRecord::resource, TreeMap::new, reducing(BigDecimal.ZERO, BookingRecord::price, BigDecimal::add)))</code>. The classifier gives the key, the map factory gives order, the downstream collector sums each group.</p></div></details>
+<details class="qa"><summary>What happens with Collectors.toMap on duplicate keys or null values?</summary><div><p>Duplicate keys throw <code>IllegalStateException</code> unless you pass a merge function as the third argument. Null values throw <code>NullPointerException</code>. A fourth argument chooses the map implementation.</p></div></details>
+<details class="qa"><summary>reduce or collect: when do you use each?</summary><div><p><code>reduce</code> combines immutable values into a new value (sums, max, <code>BigDecimal</code> totals); its identity must be neutral and its function associative. <code>collect</code> performs mutable reduction into containers (lists, maps, builders), giving each thread its own container and merging them. Reducing into a list copies on every step and is O(n²).</p></div></details>
+<details class="qa"><summary>When does a parallel stream make things worse?</summary><div><p>When per-element work is small, the data is small, the source splits badly (<code>LinkedList</code>, <code>iterate</code>, I/O), order-sensitive operations need coordination, there are side effects on shared state, or the lambdas block on I/O, which starves the JVM-wide common <code>ForkJoinPool</code>. Measure with JMH before enabling it.</p></div></details>
+<details class="qa"><summary>What are the rules for using Optional well?</summary><div><p>Use it as a return type for lookups that may find nothing, and chain <code>map</code>/<code>flatMap</code>/<code>filter</code>/<code>orElse</code>/<code>orElseThrow</code>. Don't use it for fields, parameters or collection elements, don't wrap collections (return empty ones), avoid bare <code>get()</code>, use <code>ofNullable</code> for possibly-null values, and prefer <code>orElseGet</code> when the default is expensive because <code>orElse</code> always evaluates its argument.</p></div></details>
+<details class="qa"><summary>What are stream gatherers?</summary><div><p>Since Java 24, <code>Stream.gather(Gatherer)</code> adds custom intermediate operations, the middle-of-pipeline counterpart of collectors. Built-ins in <code>Gatherers</code>: <code>windowFixed</code>, <code>windowSliding</code>, <code>fold</code>, <code>scan</code> and <code>mapConcurrent</code> (bounded concurrent mapping on virtual threads, order preserved). Custom gatherers define an initializer, integrator, combiner and finisher.</p></div></details>
+</div>
+</article>

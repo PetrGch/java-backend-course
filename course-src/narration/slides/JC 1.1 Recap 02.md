@@ -1,0 +1,3 @@
+Labs live in two places. For the first five chapters, everything goes into one Maven project called java-course-labs, with one package per section. Each lab adds production code plus JUnit tests, and the tests are how you know the lab is finished.
+
+From Chapter 6, Spring, the labs start growing one realistic system: a booking and payments platform. It has the problems interviewers love: two people booking the same slot at the same time, a payment that must never run twice, notifications that have to survive failures. By the end you will have your own stories for every one of those topics. Before the first lab, install JDK 25, Maven and IntelliJ IDEA.

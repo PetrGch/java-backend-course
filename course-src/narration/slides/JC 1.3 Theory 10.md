@@ -1,0 +1,5 @@
+Now safe use. There are several ways to get a list you can't modify, and they behave differently.
+
+List dot of creates a truly immutable list and rejects null elements. List dot copyOf makes an immutable snapshot: if the source changes later, the copy doesn't. Collections dot unmodifiableList is only a read-only view: you can't modify through it, but changes to the source still show through, so it's not a defensive copy. Stream dot toList, from Java 16, returns an unmodifiable list that does allow nulls. And Arrays dot asList is a fixed-size view over the array: set works and writes into the array, but add and remove throw. You'll prove the view-versus-copy difference in the lab.
+
+Java 21 added sequenced collections: one common API for every collection with a defined order, which covers lists, deques, LinkedHashSet, sorted sets, LinkedHashMap and sorted maps. You get getFirst and getLast, addFirst and removeLast, a reversed view, and for maps firstEntry and pollLastEntry. Before Java 21, getting the last element of a list meant list dot get of size minus one, and getting the last entry of a LinkedHashMap meant iterating through the whole map.

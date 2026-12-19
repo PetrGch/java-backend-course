@@ -1,0 +1,5 @@
+Ordering has two interfaces. Comparable is the natural order, built into the class itself: Strings sort alphabetically, numbers numerically, dates chronologically. TreeSet, TreeMap and Collections dot sort use it by default.
+
+Comparator is an external strategy, and you can have as many as you like. The modern way is to compose them: Comparator dot comparing by last name, then comparing by first name, reversed if you need. One classic mistake: comparing integers by subtracting them. For large values the subtraction overflows and flips the sign. Use Integer dot compare.
+
+Now the subtle part: “consistent with equals”. It means compareTo returns zero exactly when equals returns true. BigDecimal breaks this on purpose. One point zero and one point zero zero have the same value, so compareTo says zero, but different scales, so equals says false. Put both into a HashSet, which uses equals, and you get two elements. Put them into a TreeSet, which uses compareTo, and you get one. Same data, different answer. In money code, that's exactly why you normalize the scale, and the Money record in today's lab does just that.

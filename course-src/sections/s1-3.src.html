@@ -1,0 +1,418 @@
+<article class="sec" data-id="1.3" data-title="Collections internals">
+<div class="crumb"><a href="#home">Course map</a> › Chapter 1 · Modern Java Core</div>
+<h1 class="sec-title">1.3 Collections internals</h1>
+<div class="sec-meta"><span>Recap video 2 min</span><span>Theory video 15 min</span><span>Lab 75–100 min</span><span>Self-check 10 questions</span></div>
+<div class="goals"><h3>After this section you can explain</h3><ul>
+<li>How <code>ArrayList</code>, <code>LinkedList</code>, <code>HashMap</code>, <code>LinkedHashMap</code>, <code>TreeMap</code>, <code>ArrayDeque</code> and <code>PriorityQueue</code> store data, and the cost of each operation.</li>
+<li>Exactly what happens inside <code>HashMap.put</code>: hash spreading, bucket index, chaining, tree bins and resizing.</li>
+<li>Why <code>LinkedList</code> almost never wins, and what to use instead.</li>
+<li>How to build an LRU cache in a few lines, and how navigable maps answer “nearest slot” questions.</li>
+<li>The difference between immutable copies and unmodifiable views, and the Java 21 sequenced collections.</li>
+<li>Why iterators fail fast, and the safe ways to remove while iterating.</li></ul></div>
+
+<!-- ======================= RECAP ======================= -->
+<div class="tab" data-tab="recap" data-label="Recap" data-next="Theory">
+<p class="intro">A short refresh of Section 1.2, then today’s plan: what the theory covers and what you build in the lab.</p>
+<div class="deck">
+<section class="slide mint">
+<div class="hd"><p class="eb">RECALL FIRST · SECTION 1.2</p><h2>Answer these out loud before the recap</h2></div>
+<div class="col"><div class="card t"><p class="k-l">QUESTION 1</p><p style="font-size:31px;color:#0F172A">Why must equal objects return equal hash codes?</p></div><div class="card t"><p class="k-l">QUESTION 2</p><p style="font-size:31px;color:#0F172A">What happens to a HashMap entry when you change its key after put?</p></div><div class="card t"><p class="k-l">QUESTION 3</p><p style="font-size:31px;color:#0F172A">Why are BigDecimal 1.0 and 1.00 two elements in a HashSet but one in a TreeSet?</p></div></div>
+<p class="sm">Pause the video and answer each one in a sentence or two. Then compare with the next slides.</p>
+<aside class="say"><p>Before we recap Section 1.2, try to answer three questions out loud. Pulling an answer out of your memory, even a rough one, is what makes it stick. Pause the video whenever you need a moment.</p><p>One: Why must equal objects return equal hash codes?</p> <p>Two: What happens to a HashMap entry when you change its key after put?</p> <p>Three: Why are BigDecimal 1.0 and 1.00 two elements in a HashSet but one in a TreeSet?</p><p>Got your answers? Now compare them with the recap.</p></aside>
+</section>
+
+
+<section class="slide mint">
+<div class="hd"><p class="eb">RECAP OF 1.2</p><h2>The contracts behind every collection</h2></div>
+<div class="g2">
+<div class="card t"><h3>hashCode, then equals</h3><p>Hash collections pick a bucket with <code>hashCode</code> and compare with <code>equals</code> inside it. Equal objects must have equal hash codes, or lookups miss.</p></div>
+<div class="card t"><h3>Immutable keys</h3><p>A key whose hash changes after <code>put</code> is lost: <code>get</code> returns null while <code>size()</code> still counts it.</p></div>
+<div class="card am"><h3>compareTo vs equals</h3><p>Sorted collections use <code>compareTo</code>, hash collections use <code>equals</code>. <code>BigDecimal</code> 1.0 and 1.00: two elements in a <code>HashSet</code>, one in a <code>TreeSet</code>.</p></div>
+<div class="card am"><h3>Records</h3><p>Generated <code>equals</code>/<code>hashCode</code>, but only shallowly immutable: copy collection components with <code>List.copyOf</code>.</p></div>
+</div>
+<aside class="say"><p>Quick recap of Section 1.2, because today we open up the collections that rely on those contracts.</p><p>Hash-based collections find the bucket with hashCode and then compare with equals inside it, so equal objects must have equal hash codes. Keys must be immutable: if a key's hash changes after you put it in, the entry gets lost, and the map still counts it.</p><p>Sorted collections use compareTo, hash collections use equals, which is why BigDecimal one point zero and one point zero zero are two elements in a HashSet but one in a TreeSet.</p><p>And records generate equals and hashCode for you, but they're only shallowly immutable, so you copy collection components in the compact constructor.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">RECAP OF 1.2</p><h2>Immutability and strings</h2></div>
+<div class="row">
+<div class="col"><p class="body"><b>Five rules:</b> no setters, <code>final</code> class, <code>private final</code> fields, defensive copies in and out, no <code>this</code> escaping. In return: thread safety without locks, safe keys and simpler reasoning.</p>
+<p class="body"><b>Strings:</b> literals are pooled, so <code>==</code> can look correct in a test; always use <code>equals</code>. Use a <code>StringBuilder</code> in loops; one <code>+</code> expression is already optimized.</p></div>
+<div class="col"><div class="card t"><p class="k-l">CARRY FORWARD</p><p>Today you'll see <code>List.copyOf</code> versus <code>Collections.unmodifiableList</code> from the inside: one is a copy, the other is a view that still follows its source.</p></div>
+<div class="card"><p class="k-l">YOUR LAB OUTPUT</p><p><code>course.s1_2</code>: <code>Money</code>, <code>TimeSlot</code>, <code>BookingId</code> and <code>Booking</code> records, plus the contract bugs reproduced. 18 tests in total.</p></div></div>
+</div>
+<aside class="say"><p>The second half of 1.2 was immutability. The five rules: no setters, a final class, private final fields, defensive copies in and out, and never letting this escape from the constructor. You get thread safety without locks, safe map keys and code that's easier to reason about.</p><p>And strings: literals are pooled, which is why double-equals can look right in a test; always use equals. Use a StringBuilder inside loops; a single plus expression is already optimized by the compiler.</p><p>Today we'll look at the difference between List dot copyOf and Collections dot unmodifiableList from the inside. If your lab is done, you have the booking value objects and 18 passing tests.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">TODAY · SECTION 1.3</p><h2>Today's plan: Collections internals</h2></div>
+<div class="g3">
+<div class="card t"><p class="k-l">THEORY VIDEO · 15 MIN</p><ul><li>Cost of each operation, per collection</li><li>Inside HashMap.put, step by step</li><li>LRU caches and navigable maps</li><li>Copies, views, fail-fast iterators</li></ul></div>
+<div class="card am"><p class="k-l">LAB · 75–100 MIN</p><ul><li>Build your own <code>SimpleHashMap</code></li><li>Test it, including the worst case</li><li>Build an LRU cache</li><li>Done: 30 tests pass</li></ul></div>
+<div class="card vi"><p class="k-l">SELF-CHECK · ~20 MIN</p><ul><li>10 interview questions</li><li>Answer out loud first</li><li>Then open the model answer</li><li>Misses go on your gaps list</li></ul></div>
+</div>
+<p class="call">Order: <b>theory video → lab → self-check</b>. About 1 h 50 min to 2 h 20 min in total.</p>
+<aside class="say"><p>Here's today's plan. The theory video, about fifteen minutes, covers how the main collections store data and what each operation costs, exactly what happens inside HashMap dot put, how to build an LRU cache and answer nearest-slot questions with navigable maps, and the difference between copies and views, plus fail-fast iterators. In the lab you build your own HashMap, test it including the worst case, and then build an LRU cache. You're done when all thirty tests pass and you can draw a HashMap on a whiteboard. Then the ten self-check questions.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= THEORY ======================= -->
+<div class="tab" data-tab="theory" data-label="Theory" data-next="Lab">
+<p class="intro">Play the video lecture. The slide under it follows the voice, so you can read along or pause on a slide. The folded transcript has everything the teacher says.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SECTION 1.3 · MODERN JAVA CORE</p><h1>Collections internals</h1></div>
+<p class="lead" style="max-width:1450px">Choosing a collection is choosing a data structure: an array, linked nodes, a hash table, a tree or a heap. Knowing what's inside tells you the cost of every operation, the memory it uses and the bugs it invites.</p>
+<div class="g3" style="margin-top:16px">
+<div class="card t"><h3>Lists and queues</h3><p><code>ArrayList</code>, <code>LinkedList</code>, <code>ArrayDeque</code>, <code>PriorityQueue</code>.</p></div>
+<div class="card t"><h3>Maps and sets</h3><p><code>HashMap</code> in depth, <code>LinkedHashMap</code>, <code>TreeMap</code>.</p></div>
+<div class="card t"><h3>Safe use</h3><p>Immutable copies vs views, Java 21 sequenced collections, fail-fast iteration, the Big-O table.</p></div>
+</div>
+<aside class="say"><p>When you pick a collection, you're really picking a data structure: a resizable array, a chain of linked nodes, a hash table, a balanced tree or a heap. Once you know what's inside, you know the cost of every operation, how much memory it uses, and which bugs it invites. That's exactly what interviewers probe with questions like “how does HashMap work?” or “when would you use a LinkedList?”.</p><p>We'll go in three parts. Lists and queues: ArrayList, LinkedList, ArrayDeque and PriorityQueue. Maps and sets, with HashMap in full depth, plus LinkedHashMap and TreeMap. And safe use: immutable copies versus views, the sequenced collections from Java 21, why iterators fail fast, and a Big-O table to remember.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE MAP OF THE FRAMEWORK</p><h2>Interfaces describe behaviour, classes pick the structure</h2></div>
+<svg width="1696" height="470" viewBox="0 0 1696 470" aria-label="Collection hierarchy: Iterable, then Collection, which splits into List, Set and Queue/Deque with their main implementations; Map is a separate hierarchy">
+ <g font-size="25" text-anchor="middle">
+ <rect x="430" y="0" width="240" height="60" rx="12" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="550" y="39" fill="#0F172A">Iterable</text>
+ <rect x="430" y="100" width="240" height="60" rx="12" fill="#fff" stroke="#0F766E" stroke-width="3"/><text x="550" y="139" font-weight="700" fill="#0F172A">Collection</text>
+ <path d="M550 62 V98" stroke="#64748B" stroke-width="3"/>
+ <path d="M550 162 V190 M150 190 H950 M150 190 V215 M550 190 V215 M950 190 V215" stroke="#64748B" stroke-width="3" fill="none"/>
+ <rect x="40" y="215" width="220" height="60" rx="12" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="150" y="254" font-weight="700" fill="#0F172A">List</text>
+ <rect x="440" y="215" width="220" height="60" rx="12" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="550" y="254" font-weight="700" fill="#0F172A">Set</text>
+ <rect x="820" y="215" width="260" height="60" rx="12" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="950" y="254" font-weight="700" fill="#0F172A">Queue / Deque</text>
+ <text x="150" y="320" fill="#334155">ArrayList</text><text x="150" y="356" fill="#334155">LinkedList</text>
+ <text x="550" y="320" fill="#334155">HashSet</text><text x="550" y="356" fill="#334155">LinkedHashSet</text><text x="550" y="392" fill="#334155">TreeSet</text>
+ <text x="950" y="320" fill="#334155">ArrayDeque</text><text x="950" y="356" fill="#334155">PriorityQueue</text>
+ <rect x="1280" y="100" width="240" height="60" rx="12" fill="#FEF3C7" stroke="#B45309" stroke-width="3"/><text x="1400" y="139" font-weight="700" fill="#0F172A">Map</text>
+ <text x="1400" y="210" fill="#334155">HashMap</text><text x="1400" y="246" fill="#334155">LinkedHashMap</text><text x="1400" y="282" fill="#334155">TreeMap</text><text x="1400" y="318" fill="#334155">EnumMap</text><text x="1400" y="354" fill="#334155">ConcurrentHashMap</text>
+ <text x="1400" y="420" font-size="22" fill="#92400E">not a Collection</text>
+ </g>
+</svg>
+<p class="body">Code against the interface (<code>List&lt;Booking&gt; bookings = new ArrayList&lt;&gt;()</code>) so the structure can change without touching callers. Since Java 21, <code>SequencedCollection</code> and <code>SequencedMap</code> sit between these interfaces for anything with a defined order.</p>
+<aside class="say"><p>Here's the map of the collections framework. At the top is Iterable: anything you can loop over with for-each. Below it, Collection, which splits into three families. List: an ordered sequence with positions, mainly ArrayList and LinkedList. Set: no duplicates, with HashSet, LinkedHashSet and TreeSet. And Queue and Deque: elements processed from the ends, mainly ArrayDeque and PriorityQueue.</p><p>Map stands on its own, because it holds key-value pairs, not single elements. Map isn't a Collection, though it offers collection views like keySet and values. Its main implementations are HashMap, LinkedHashMap, TreeMap, EnumMap for enum keys, and ConcurrentHashMap, which we cover in the concurrency chapter.</p><p>The interfaces describe behaviour; the classes choose the data structure. So declare variables with the interface type, List of Booking equals new ArrayList, and you can swap the structure later without touching callers. Since Java 21 there's also a layer called sequenced collections for anything with a defined order; we'll get to it near the end.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">LISTS</p><h2>ArrayList: a resizable array</h2></div>
+<div class="row">
+<div class="col">
+<svg width="820" height="250" viewBox="0 0 820 250" aria-label="ArrayList backing array of capacity 10 with size 7; adding past capacity copies into a new array about 1.5 times larger">
+ <text x="0" y="30" font-size="24" font-weight="700" fill="#115E59">elementData · capacity 10 · size 7</text>
+ <g font-size="22" text-anchor="middle">
+ <rect x="0" y="50" width="80" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="40" y="93" fill="#0F172A">b0</text>
+ <rect x="80" y="50" width="80" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="120" y="93" fill="#0F172A">b1</text>
+ <rect x="160" y="50" width="80" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="200" y="93" fill="#0F172A">b2</text>
+ <rect x="240" y="50" width="80" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="280" y="93" fill="#0F172A">b3</text>
+ <rect x="320" y="50" width="80" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="360" y="93" fill="#0F172A">b4</text>
+ <rect x="400" y="50" width="80" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="440" y="93" fill="#0F172A">b5</text>
+ <rect x="480" y="50" width="80" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="520" y="93" fill="#0F172A">b6</text>
+ <rect x="560" y="50" width="80" height="70" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <rect x="640" y="50" width="80" height="70" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <rect x="720" y="50" width="80" height="70" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ </g>
+ <text x="0" y="175" font-size="23" fill="#334155">Full? Allocate ~1.5× and copy everything (System.arraycopy).</text>
+ <text x="0" y="215" font-size="23" fill="#334155">Insert at index 2? Shift b2…b6 one place right: O(n).</text>
+</svg>
+<p class="body"><code>get(i)</code> is one array read: <b>O(1)</b>. <code>add(e)</code> at the end is <b>amortized O(1)</b>: most adds just write a slot, and the occasional copy is paid for by all the cheap ones.</p>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">STRENGTHS</p><p>Contiguous memory, so iteration is cache-friendly and fast. Small overhead: one reference per element plus spare capacity.</p></div>
+<div class="card am"><p class="k-l am">COSTS</p><p>Insert or remove in the middle shifts the tail: O(n). <code>contains</code> and <code>indexOf</code> scan: O(n).</p></div>
+<div class="card"><p class="k-l">TIPS</p><p>Pre-size when you know the count: <code>new ArrayList&lt;&gt;(n)</code>. Remove from the end, not the front.</p></div>
+</div>
+</div>
+<aside class="say"><p>ArrayList is a resizable array, and it's the list you should reach for by default. Inside there's an array called elementData. Size is how many elements you have; capacity is the length of the array. In the picture, seven slots are used and three are spare.</p><p>Get by index is a single array read, constant time. Add at the end usually just writes into the next free slot. When the array is full, ArrayList allocates a new one about one and a half times bigger and copies everything across with System dot arraycopy. That copy is O(n), but it happens rarely, and spread over all the cheap adds it averages out to constant time. That's what “amortized O(1)” means.</p><p>The costs are in the middle. Inserting at index two shifts every later element one slot to the right, so it's O(n). Same for removing. And contains or indexOf scan the whole array.</p><p>Its big strength is contiguous memory. Modern CPUs load memory in cache lines, so walking an array is extremely fast. Tips: if you know the final count, pre-size the list, and when you treat it like a stack, remove from the end, never from the front.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">LISTS</p><h2>Why LinkedList almost never wins</h2></div>
+<div class="row">
+<div class="col">
+<p class="body"><code>LinkedList</code> is a doubly linked list. Each element lives in its own <code>Node</code> object with <code>item</code>, <code>next</code> and <code>prev</code> references.</p>
+<p class="body">The textbook promise is O(1) insert and remove. In practice you first have to <b>reach</b> the position, which is an O(n) walk through scattered memory, and every step can be a cache miss.</p>
+<table>
+<tr><th>Per element</th><th>ArrayList</th><th>LinkedList</th></tr>
+<tr><td>Memory (64-bit JVM)</td><td>~4–8 bytes</td><td>~24–32 bytes</td></tr>
+<tr><td><code>get(i)</code></td><td class="ok">O(1)</td><td class="no">O(n)</td></tr>
+<tr><td>Iteration speed</td><td class="ok">cache-friendly</td><td class="no">pointer chasing</td></tr>
+</table>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">USE INSTEAD</p><p><b>As a list:</b> <code>ArrayList</code>, even with some middle inserts.<br><b>As a queue or stack:</b> <code>ArrayDeque</code>, a circular array with O(1) at both ends and no node objects.</p></div>
+<div class="card"><p class="k-l">WHERE LINKED NODES DO HELP</p><p>When you already hold a node and must unlink it in O(1). That's what <code>LinkedHashMap</code> does internally for its LRU order. A plain <code>LinkedList</code> doesn't expose its nodes, so you rarely get that benefit.</p></div>
+</div>
+</div>
+<aside class="say"><p>Interviewers love asking when you'd use a LinkedList. The honest senior answer is: almost never.</p><p>LinkedList is a doubly linked list: every element lives in its own Node object with a reference to the item, the next node and the previous node. The textbook promise is constant-time insert and remove. But to insert at position five thousand you first have to walk five thousand nodes, and those nodes are scattered across the heap, so every step can be a cache miss. In benchmarks an ArrayList that shifts elements with a fast memory copy usually beats it, even for middle inserts.</p><p>Memory is worse too. An ArrayList costs roughly four to eight bytes per element for the reference. A LinkedList node costs around twenty-four to thirty-two bytes on a 64-bit JVM, on top of the element itself. Get by index is O(n).</p><p>So what do you use instead? As a list, ArrayList. As a queue or a stack, ArrayDeque, which is a circular array with constant-time operations at both ends and no node objects at all. Linked nodes only shine when you already hold a node and need to unlink it in constant time. That's exactly what LinkedHashMap does internally to maintain its LRU order, which we'll see shortly. A plain LinkedList doesn't expose its nodes, so you rarely get that benefit.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">MAPS · HASHMAP IN DEPTH</p><h2>What happens inside put(key, value)</h2></div>
+<div class="row">
+<ol style="align-self:flex-start;flex:1.1">
+<li><b>Hash and spread:</b> <code>h = key.hashCode(); h ^ (h &gt;&gt;&gt; 16)</code> mixes high bits into low bits, because only the low bits pick the bucket.</li>
+<li><b>Index:</b> capacity is a power of two, so <code>(n - 1) &amp; h</code> equals <code>h % n</code>, faster.</li>
+<li><b>Bucket:</b> empty → new node. Otherwise walk the chain; compare stored <code>hash</code> first, then <code>equals</code>. Found → replace the value.</li>
+<li><b>Treeify:</b> a chain longer than 8 (with capacity ≥ 64) becomes a red-black tree: worst case O(log n) instead of O(n).</li>
+<li><b>Resize:</b> when size &gt; capacity × 0.75, double the table. Each node stays at index <code>i</code> or moves to <code>i + oldCap</code>.</li>
+</ol>
+<svg width="640" height="560" viewBox="0 0 640 560" aria-label="HashMap table of 8 buckets; bucket 2 holds a chain of two nodes, bucket 5 holds a red-black tree bin after many collisions">
+ <text x="0" y="30" font-size="24" font-weight="700" fill="#115E59">table[] (capacity 8)</text>
+ <g font-size="22" fill="#334155" text-anchor="middle">
+ <rect x="0" y="50" width="70" height="58" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="35" y="86">0</text>
+ <rect x="0" y="108" width="70" height="58" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="35" y="144">1</text>
+ <rect x="0" y="166" width="70" height="58" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="35" y="202">2</text>
+ <rect x="0" y="224" width="70" height="58" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="35" y="260">3</text>
+ <rect x="0" y="282" width="70" height="58" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="35" y="318">4</text>
+ <rect x="0" y="340" width="70" height="58" fill="#FEF3C7" stroke="#B45309" stroke-width="3"/><text x="35" y="376">5</text>
+ <rect x="0" y="398" width="70" height="58" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="35" y="434">6</text>
+ <rect x="0" y="456" width="70" height="58" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="35" y="492">7</text>
+ <path d="M72 195 H110" stroke="#64748B" stroke-width="3"/>
+ <rect x="112" y="168" width="200" height="54" rx="10" fill="#fff" stroke="#0F766E" stroke-width="2"/><text x="212" y="202" fill="#0F172A">hash|key|val|next</text>
+ <path d="M314 195 H352" stroke="#64748B" stroke-width="3"/>
+ <rect x="354" y="168" width="200" height="54" rx="10" fill="#fff" stroke="#0F766E" stroke-width="2"/><text x="454" y="202" fill="#0F172A">hash|key|val|null</text>
+ <path d="M72 369 H150" stroke="#64748B" stroke-width="3"/>
+ <circle cx="300" cy="369" r="34" fill="#fff" stroke="#B45309" stroke-width="3"/><circle cx="200" cy="460" r="30" fill="#fff" stroke="#B45309" stroke-width="2"/><circle cx="400" cy="460" r="30" fill="#fff" stroke="#B45309" stroke-width="2"/>
+ <path d="M150 369 H266 M280 397 L218 436 M320 397 L382 436" stroke="#B45309" stroke-width="3" fill="none"/>
+ <text x="300" y="320" fill="#92400E">tree bin (&gt; 8 collisions)</text>
+ </g>
+</svg>
+</div>
+<aside class="say"><p>Now the most-asked collections question: how does HashMap work? Let's walk through put step by step. You'll implement exactly this in the lab.</p><p>Step one: hash and spread. HashMap calls hashCode, then XORs the value with itself shifted right by sixteen bits. Why? The bucket is chosen from the low bits only, so without this mixing, keys whose hash codes differ only in the high bits would all collide.</p><p>Step two: the index. The table capacity is always a power of two, so n minus one, ANDed with the hash, gives the same result as hash modulo n, but much faster.</p><p>Step three: the bucket. If it's empty, a new node goes in. Otherwise HashMap walks the chain. For each node it compares the stored hash first, a cheap integer check, and only then calls equals. If it finds the key, it replaces the value and returns the old one.</p><p>Step four: treeify. If one bucket's chain grows beyond eight nodes, and the table has at least sixty-four buckets, the chain turns into a red-black tree. That caps the worst case at O(log n) instead of O(n), which matters when keys have bad hash codes, or when an attacker crafts colliding keys.</p><p>Step five: resize. When the number of entries exceeds capacity times the load factor, 0.75 by default, the table doubles. Because capacity is a power of two, each node either stays at its index or moves to index plus the old capacity, so the redistribution is cheap to compute.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">MAPS · HASHMAP IN DEPTH</p><h2>HashMap in production: performance and pitfalls</h2></div>
+<div class="g2">
+<div class="card t"><p class="k-l">SIZE IT UP FRONT</p><p>Resizing rehashes every entry. For a known count use <code>HashMap.newHashMap(n)</code> (Java 19), which accounts for the 0.75 load factor; <code>new HashMap&lt;&gt;(n)</code> would still resize at 0.75 × n.</p></div>
+<div class="card rd"><p class="k-l rd">BAD hashCode = A LIST</p><p>If every key returns the same hash, all entries land in one bucket. Lookups degrade to O(n), or O(log n) after treeify, which only helps if keys are <code>Comparable</code>.</p></div>
+<div class="card am"><p class="k-l am">NO ORDER GUARANTEE</p><p>Iteration order depends on hashes and capacity, and changes after a resize. Never rely on it; use <code>LinkedHashMap</code> or <code>TreeMap</code> when order matters.</p></div>
+<div class="card rd"><p class="k-l rd">NOT THREAD-SAFE</p><p>Concurrent writes lose updates and can corrupt the structure. Share across threads with <code>ConcurrentHashMap</code> (Chapter 2), which also forbids null keys and values.</p></div>
+</div>
+<p class="sm"><code>HashSet</code> is a <code>HashMap</code> with your elements as keys and a dummy value, so everything here applies to sets too.</p>
+<aside class="say"><p>Four things matter about HashMap in production.</p><p>First, size it up front. Every resize rehashes all entries. If you know you'll store ten thousand entries, use HashMap dot newHashMap of ten thousand, added in Java 19. It takes the load factor into account. The older constructor, new HashMap of n, sets the capacity to n, and it still resizes once you pass three quarters of n.</p><p>Second, a bad hashCode turns the map into a list. If every key returns the same hash, all entries share one bucket, and lookups become O(n). Tree bins soften this to O(log n), but only if your keys implement Comparable; otherwise the tree has to search more broadly. In the lab you'll see a chain of one thousand nodes appear from a constant hashCode.</p><p>Third, there's no order guarantee. Iteration order depends on hash values and capacity, and it can change completely after a resize. Code and tests that rely on it are bugs waiting to happen. If order matters, use LinkedHashMap or TreeMap.</p><p>Fourth, HashMap isn't thread-safe. Concurrent writes lose updates and can even corrupt the internal structure. For shared maps use ConcurrentHashMap, which we cover in Chapter 2, and note that it doesn't allow null keys or values. And remember that a HashSet is just a HashMap with your elements as keys, so all of this applies to sets as well.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">MAPS AND SETS</p><h2>LinkedHashMap: predictable order, and an LRU cache</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">A <code>LinkedHashMap</code> is a <code>HashMap</code> whose entries are also threaded on a <b>doubly linked list</b>. Lookups stay O(1); iteration follows the list.</p>
+<div class="card t"><p class="k-l">INSERTION ORDER (DEFAULT)</p><p>Iterates in the order keys were first added. Ideal for JSON output, reports and tests that compare output.</p></div>
+<div class="card t"><p class="k-l">ACCESS ORDER</p><p>Constructor flag <code>accessOrder = true</code>: every <code>get</code> or <code>put</code> moves the entry to the end. The head is always the least recently used.</p></div>
+</div>
+<div class="col">
+<pre class="code xs">
+class LruCache&lt;K, V&gt; extends LinkedHashMap&lt;K, V&gt; {
+    private final int max;
+
+    LruCache(int max) {
+        super(16, 0.75f, true);   // access order
+        this.max = max;
+    }
+
+    @Override
+    protected boolean removeEldestEntry(Map.Entry&lt;K, V&gt; e) {
+        return size() &gt; max;      // evict the head
+    }
+}
+</pre>
+<p class="sm">This hook is designed for extension and documented, which is why extending is fine here (contrast with <code>HashSet</code> in 1.1). For caches shared between threads, use Caffeine (Chapter 9).</p>
+</div>
+</div>
+<aside class="say"><p>LinkedHashMap is a HashMap with one addition: all entries are also threaded on a doubly linked list. Lookups stay constant time, and iteration follows the list instead of the bucket array, so the order is predictable.</p><p>By default the order is insertion order: keys come out in the order they were first added. That's ideal for building JSON or reports, and for tests that compare output.</p><p>There's a second mode: access order. Pass true as the third constructor argument, and every get or put moves that entry to the end of the list. Now the head of the list is always the least recently used entry. Add the removeEldestEntry hook, which LinkedHashMap calls after every insertion, and return true when the size exceeds your limit. That's a complete LRU cache in about ten lines. Remember the earlier slide: unlinking a node from the middle of the list is constant time here, because the map already holds the node.</p><p>Notice that we extend a JDK class here, right after 1.1 warned against extending HashSet. The difference is that removeEldestEntry is an extension hook that LinkedHashMap was designed for and documents. One caution: this cache isn't thread-safe. For caches shared between threads, you'll use Caffeine in Chapter 9.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">MAPS AND SETS</p><h2>TreeMap: sorted keys and nearest-match queries</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">A <code>TreeMap</code> is a <b>red-black tree</b>: a binary search tree that rebalances itself on every insert and delete, so its height stays about log₂ n. Get, put and remove are <b>O(log n)</b>; iteration is in key order.</p>
+<p class="body">Its real power is the <code>NavigableMap</code> API, which answers “nearest” questions that a hash map can't:</p>
+<p class="sm">It orders keys with <code>compareTo</code> or your <code>Comparator</code>, never with <code>equals</code> (remember <code>BigDecimal</code>).</p>
+</div>
+<div class="col">
+<pre class="code xs">
+TreeMap&lt;Integer, String&gt; slotsByHour = new TreeMap&lt;&gt;(
+    Map.of(9, "free", 11, "booked", 14, "free"));
+
+slotsByHour.ceilingKey(10);    // 11: first at/after 10
+slotsByHour.floorKey(10);      // 9: last at/before 10
+slotsByHour.headMap(11);       // {9=free}
+slotsByHour.tailMap(11, true); // {11=booked, 14=free}
+slotsByHour.firstEntry();      // 9=free
+slotsByHour.pollFirstEntry();  // removes 9=free
+</pre>
+<div class="card t"><p class="k-l">TYPICAL USES</p><p>Time slots, price levels in an order book, version ranges, leaderboards, rate-limit windows. <code>TreeSet</code> is the same tree with keys only.</p></div>
+</div>
+</div>
+<aside class="say"><p>TreeMap is a red-black tree. That's a binary search tree that rebalances itself on every insert and delete, using rotations and node colours, so its height stays around log base two of n. Get, put and remove are all O(log n), slower than a HashMap's constant time, but iteration is always in key order.</p><p>The real reason to pick a TreeMap is the NavigableMap API, which answers “nearest” questions a hash map simply can't. Say you store free slots by hour. Ceiling key of ten gives the first slot at or after ten, which is eleven. Floor key gives the last slot at or before ten, which is nine. Head map and tail map give you a range below or above a key, as live views. First entry and poll first entry give you, or remove, the smallest key. That's the toolkit for time slots, price levels in a trading order book, version ranges, leaderboards and rate-limiting windows.</p><p>Remember from 1.2: TreeMap orders and deduplicates keys with compareTo or your Comparator, never with equals. And TreeSet is simply the same tree storing keys only.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">QUEUES</p><h2>ArrayDeque and PriorityQueue</h2></div>
+<div class="row">
+<div class="card t"><h3>ArrayDeque</h3><p>A <b>circular array</b> with head and tail indexes that wrap around. Add and remove at either end in O(1), no node objects, cache-friendly.</p><p>Use it as a <b>queue</b> (<code>offer</code>/<code>poll</code>) and as a <b>stack</b> (<code>push</code>/<code>pop</code>). It replaces <code>LinkedList</code> and the legacy synchronized <code>Stack</code>.</p><p>Doesn't accept <code>null</code>, because <code>poll()</code> uses null to mean “empty”.</p></div>
+<div class="card am"><h3>PriorityQueue</h3><p>A <b>binary heap</b> stored in an array: the smallest element (by natural order or a <code>Comparator</code>) is always at index 0.</p><p><code>peek</code> O(1); <code>offer</code> and <code>poll</code> O(log n); <code>remove(Object)</code> and <code>contains</code> O(n).</p><p>Only <code>poll()</code> order is sorted. <b>Iterating or printing it is not.</b> Classic use: top-K, keeping a heap of size K.</p></div>
+</div>
+<pre class="code xs">
+// Top 3 most expensive bookings from a stream of millions: O(n log 3), tiny memory
+var top = new PriorityQueue&lt;Booking&gt;(Comparator.comparing(Booking::price));
+for (Booking b : bookings) { top.offer(b); if (top.size() &gt; 3) top.poll(); }
+</pre>
+<aside class="say"><p>Two queue implementations to know well.</p><p>ArrayDeque is a circular array. It keeps a head index and a tail index, and when either runs off the end of the array it wraps around to the beginning. So adding and removing at both ends is constant time, with no node objects and good cache behaviour. Use it as a queue with offer and poll, and as a stack with push and pop. It replaces both LinkedList and the old synchronized Stack class. One detail: it doesn't accept null, because poll returns null to signal that the deque is empty.</p><p>PriorityQueue is a binary heap stored in an array. The smallest element, by natural order or by your comparator, is always at index zero. Peek is constant time; offer and poll are O(log n), because the heap sifts one element up or down. Remove of an arbitrary object and contains are O(n).</p><p>Here's a classic trap. Only the order of poll is sorted. If you iterate over a PriorityQueue, or print it, the elements come out in heap order, which looks random. And a classic use is top-K: to find the three most expensive bookings among millions, keep a heap of size three and drop the smallest whenever it grows to four. That's O(n log 3) time and almost no memory.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">SAFE USE</p><h2>Copies, views and sequenced collections</h2></div>
+<div class="row">
+<table style="align-self:flex-start;font-size:24px">
+<tr><th style="width:44%">Expression</th><th>What you get</th></tr>
+<tr><td><code>List.of(a, b)</code></td><td>Immutable. Rejects <code>null</code>. Compact internal classes.</td></tr>
+<tr><td><code>List.copyOf(src)</code></td><td>Immutable snapshot; later changes to <code>src</code> don't show.</td></tr>
+<tr><td><code>Collections.<br>unmodifiableList(src)</code></td><td>Read-only <b>view</b>: changes to <code>src</code> still show through.</td></tr>
+<tr><td><code>stream.toList()</code></td><td>Unmodifiable list (Java 16); allows <code>null</code>.</td></tr>
+<tr><td><code>Arrays.asList(arr)</code></td><td>Fixed-size view over the array: <code>set</code> works, <code>add</code> throws.</td></tr>
+</table>
+<div class="col">
+<div class="card t"><p class="k-l">SEQUENCED COLLECTIONS · JAVA 21</p><p>One API for anything with a defined order: <code>List</code>, <code>Deque</code>, <code>LinkedHashSet</code>, <code>SortedSet</code>, <code>LinkedHashMap</code>, <code>SortedMap</code>.</p></div>
+<pre class="code xs">
+list.getFirst();  list.getLast();
+list.addFirst(x); list.removeLast();
+list.reversed();              // a reversed view
+linkedMap.firstEntry();  linkedMap.pollLastEntry();
+</pre>
+<p class="sm">Before Java 21: <code>list.get(list.size() - 1)</code>, or iterate a <code>LinkedHashMap</code> to reach its last entry.</p>
+</div>
+</div>
+<aside class="say"><p>Now safe use. There are several ways to get a list you can't modify, and they behave differently.</p><p>List dot of creates a truly immutable list and rejects null elements. List dot copyOf makes an immutable snapshot: if the source changes later, the copy doesn't. Collections dot unmodifiableList is only a read-only view: you can't modify through it, but changes to the source still show through, so it's not a defensive copy. Stream dot toList, from Java 16, returns an unmodifiable list that does allow nulls. And Arrays dot asList is a fixed-size view over the array: set works and writes into the array, but add and remove throw. You'll prove the view-versus-copy difference in the lab.</p><p>Java 21 added sequenced collections: one common API for every collection with a defined order, which covers lists, deques, LinkedHashSet, sorted sets, LinkedHashMap and sorted maps. You get getFirst and getLast, addFirst and removeLast, a reversed view, and for maps firstEntry and pollLastEntry. Before Java 21, getting the last element of a list meant list dot get of size minus one, and getting the last entry of a LinkedHashMap meant iterating through the whole map.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">SAFE USE</p><h2>Fail-fast iterators and safe removal</h2></div>
+<div class="row">
+<div class="col wide">
+<pre class="code xs">
+for (Integer id : ids) {          // hidden Iterator
+    if (id == 2) ids.remove(id);  // modCount++
+}               // next() → ConcurrentModificationException
+
+ids.removeIf(id -> id == 2);      // safe; O(n) for ArrayList
+
+for (var it = ids.iterator(); it.hasNext(); ) {
+    if (it.next() == 2) it.remove();  // safe
+}
+</pre>
+<p class="body">Every structural change increments a counter, <code>modCount</code>. The iterator remembers the value it started with and throws on the next <code>next()</code> if it differs.</p>
+</div>
+<div class="col">
+<div class="card am"><p class="k-l am">USUALLY A SINGLE-THREAD BUG</p><p>Despite the name, most <code>ConcurrentModificationException</code>s come from one thread changing a collection inside its own loop. Fail-fast is a best-effort bug detector, not thread safety.</p></div>
+<div class="card t"><p class="k-l">ITERATING WHILE OTHERS WRITE</p><p><code>CopyOnWriteArrayList</code> iterates a snapshot. <code>ConcurrentHashMap</code> iterators are weakly consistent: they never throw, and may or may not see recent updates.</p></div>
+</div>
+</div>
+<aside class="say"><p>Here's a bug almost everyone writes once. You loop over a list with for-each, and when you find an element you want to drop, you call remove on the list. The next iteration throws ConcurrentModificationException.</p><p>Why? The for-each loop uses a hidden iterator. Every structural change to an ArrayList, an add or a remove, increments an internal counter called modCount. The iterator remembered modCount when it started, and on every next call it checks whether the value changed. If it did, it fails fast with that exception, because continuing could skip elements or read garbage.</p><p>There are two safe ways. The modern one is removeIf with a predicate, which for an ArrayList also does all the shifting in one pass, so it's O(n) instead of O(n squared). The classic one is an explicit iterator and its own remove method, because then the iterator knows about the change.</p><p>Notice that despite its name, this exception usually has nothing to do with threads; it's typically one thread modifying a collection inside its own loop. Fail-fast is a best-effort bug detector, not a thread-safety mechanism. When other threads really are writing while you iterate, use CopyOnWriteArrayList, which iterates over a snapshot, or ConcurrentHashMap, whose iterators are weakly consistent: they never throw, and they may or may not see recent updates.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">CHEAT SHEET</p><h2>Big-O of the operations you use every day</h2></div>
+<table>
+<tr><th style="width:22%">Structure</th><th>Get / lookup</th><th>Add</th><th>Remove</th><th>Contains</th><th>Order</th></tr>
+<tr><td><b>ArrayList</b></td><td>O(1) by index</td><td>O(1)* end, O(n) middle</td><td>O(n)</td><td>O(n)</td><td>insertion</td></tr>
+<tr><td><b>LinkedList</b></td><td>O(n)</td><td>O(1) ends</td><td>O(1) ends, O(n) find</td><td>O(n)</td><td>insertion</td></tr>
+<tr><td><b>ArrayDeque</b></td><td>ends only</td><td>O(1)* ends</td><td>O(1) ends</td><td>O(n)</td><td>insertion</td></tr>
+<tr><td><b>HashMap / HashSet</b></td><td>O(1) avg</td><td>O(1)* avg</td><td>O(1) avg</td><td>O(1) avg</td><td>none</td></tr>
+<tr><td><b>LinkedHashMap</b></td><td>O(1) avg</td><td>O(1)* avg</td><td>O(1) avg</td><td>O(1) avg</td><td>insertion / access</td></tr>
+<tr><td><b>TreeMap / TreeSet</b></td><td>O(log n)</td><td>O(log n)</td><td>O(log n)</td><td>O(log n)</td><td>sorted</td></tr>
+<tr><td><b>PriorityQueue</b></td><td>O(1) peek min</td><td>O(log n)</td><td>O(log n) poll</td><td>O(n)</td><td>heap</td></tr>
+</table>
+<p class="sm">* amortized: occasional resize. Hash map worst case: O(log n) with tree bins, O(n) with non-comparable colliding keys.</p>
+<aside class="say"><p>Here's the cheat sheet to remember. ArrayList: constant-time access by index, amortized constant add at the end, linear for middle inserts, removes and contains. LinkedList: linear to reach a position, constant only at the ends. ArrayDeque: amortized constant at both ends, and that's what it's for.</p><p>HashMap and HashSet: constant time on average for get, put, remove and contains, with no order. LinkedHashMap: the same costs, plus insertion or access order. TreeMap and TreeSet: O(log n) for everything, with sorted order and navigation. PriorityQueue: constant-time peek at the minimum, O(log n) to add or poll, and linear for contains.</p><p>The asterisk means amortized: an occasional resize costs O(n), averaged out over many cheap operations. And for hash maps, remember the worst case: O(log n) once a bucket becomes a tree, or linear if colliding keys aren't comparable.</p></aside>
+</section>
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SUMMARY</p><h2>What to say in an interview</h2></div>
+<div class="g2">
+<div class="card"><p><code>ArrayList</code> is the default list: O(1) access, cache-friendly. <code>LinkedList</code> rarely wins; use <code>ArrayDeque</code> for queues and stacks.</p></div>
+<div class="card"><p><code>HashMap.put</code>: spread the hash, index with <code>(n-1) &amp; h</code>, chain with hash-then-equals, treeify past 8, double at 0.75 load.</p></div>
+<div class="card"><p>Size maps up front, never rely on <code>HashMap</code> order, and never share one between threads; use <code>ConcurrentHashMap</code>.</p></div>
+<div class="card"><p><code>LinkedHashMap</code> gives order and an LRU cache via access order and <code>removeEldestEntry</code>. <code>TreeMap</code> gives sorting and floor/ceiling queries in O(log n).</p></div>
+<div class="card"><p><code>List.copyOf</code> is a snapshot; <code>unmodifiableList</code> is a view. Java 21 adds <code>getFirst</code>, <code>getLast</code>, <code>reversed</code>.</p></div>
+<div class="card"><p>Fail-fast iterators detect modification by <code>modCount</code>; remove with <code>removeIf</code> or <code>Iterator.remove</code>.</p></div>
+</div>
+<aside class="say"><p>Here's what to say in an interview. ArrayList is the default list: constant-time access and cache-friendly. LinkedList rarely wins, and for queues and stacks you use ArrayDeque.</p><p>HashMap put: spread the hash, index with n minus one AND hash, walk the chain comparing hash then equals, turn long chains into trees past eight, and double the table at a 0.75 load. In production, size maps up front, never rely on HashMap iteration order, and never share one between threads.</p><p>LinkedHashMap gives you predictable order, and with access order plus removeEldestEntry an LRU cache. TreeMap gives you sorted keys and floor and ceiling queries in O(log n).</p><p>List dot copyOf is a snapshot, unmodifiableList is a view, and Java 21 adds getFirst, getLast and reversed to every ordered collection. Fail-fast iterators detect modification through modCount, so remove with removeIf or Iterator dot remove.</p><p>Now open the lab: you'll build your own HashMap, watch it resize and degrade, and build an LRU cache.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= LAB ======================= -->
+<div class="tab" data-tab="lab" data-label="Lab" data-next="Self-check">
+<div class="prose">
+<h3>Lab 1.3 — Build your own HashMap, then an LRU cache</h3>
+<p>You will implement a simplified <code>HashMap</code> with separate chaining and resizing, measure what a bad <code>hashCode</code> does to it, build an LRU cache on <code>LinkedHashMap</code>, and pin down the behaviour of iterators, views and navigable maps with tests. Package: <code>course.s1_3</code>. Time: 75–100 minutes.</p>
+<table><tr><th>You will build</th><th>It proves</th></tr>
+<tr><td><code>SimpleHashMap</code></td><td>How hashing, buckets, chaining and resizing work, and why amortized O(1) holds.</td></tr>
+<tr><td><code>LruCache</code></td><td>Access-ordered <code>LinkedHashMap</code> plus <code>removeEldestEntry</code> is a complete LRU cache.</td></tr>
+<tr><td>Behaviour tests</td><td>Fail-fast iteration, copies vs views, sequenced collections, <code>TreeMap</code> navigation, heap order.</td></tr></table>
+
+<div class="step"><b>1</b><h3>Design the node and the table</h3></div>
+<p>Before writing code, sketch it on paper: an array of 16 slots; each slot holds the first node of a chain; each node holds <code>hash</code>, <code>key</code>, <code>value</code>, <code>next</code>. Storing the hash in the node lets you skip <code>equals</code> for most non-matching nodes and avoids recomputing hashes during a resize.</p>
+
+<div class="step"><b>2</b><h3>Implement SimpleHashMap</h3></div>
+<p>Create <code>src/main/java/course/s1_3/SimpleHashMap.java</code>. Write it method by method in this order: <code>spread</code>, <code>indexFor</code>, <code>get</code>, <code>put</code>, <code>remove</code>, <code>resize</code>. Try each yourself first, then compare with the reference:</p>
+<details class="sol"><summary>Show the reference implementation</summary>
+<pre class="code" data-file="src/main/java/course/s1_3/SimpleHashMap.java"></pre>
+</details>
+<div class="why"><b>Why <code>h ^ (h &gt;&gt;&gt; 16)</code>:</b> with 16 buckets, only the lowest 4 bits of the hash choose the index. Keys whose hash codes differ only in high bits (common for floats and some IDs) would all collide. XOR-ing the top half into the bottom half lets every bit influence the bucket.</div>
+<div class="why"><b>Why compare <code>n.hash == h</code> before <code>equals</code>:</b> an int comparison is almost free, while <code>equals</code> on a long string compares characters. Most non-matching nodes in a chain are rejected by the hash check alone.</div>
+<div class="why"><b>Why the resize keeps <code>put</code> amortized O(1):</b> the table doubles, so after a resize at size n you need n more inserts before the next one. The O(n) copy is spread over those n cheap inserts.</div>
+
+<div class="step"><b>3</b><h3>Test it, including the worst case</h3></div>
+<pre class="code" data-file="src/test/java/course/s1_3/SimpleHashMapTest.java"></pre>
+<div class="warn"><b>Look at <code>constantHashCodeTurnsTheMapIntoAList</code>:</b> one chain of 1,000 nodes, so every <code>get</code> walks up to 1,000 nodes. The real <code>HashMap</code> would turn that bucket into a tree after 8 collisions; <code>SimpleHashMap</code> has no tree bins, which is exactly why you can see the degradation.</div>
+
+<div class="step"><b>4</b><h3>Build the LRU cache</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_3/LruCache.java"></pre>
+<div class="why"><b>Why extending is acceptable here:</b> <code>removeEldestEntry</code> is a documented extension hook that <code>LinkedHashMap</code> calls after each insertion, unlike <code>HashSet.addAll</code>'s hidden self-use in 1.1. The access-order flag is the third constructor argument.</div>
+
+<div class="step"><b>5</b><h3>Pin down collection behaviour</h3></div>
+<p>One test class with seven focused experiments. Read each assertion and predict the result before you run it:</p>
+<pre class="code" data-file="src/test/java/course/s1_3/CollectionsBehaviourTest.java"></pre>
+
+<div class="step"><b>6</b><h3>Run everything</h3></div>
+<pre class="code" data-lang="sh">
+mvn test
+# Expected: Tests run: 30, Failures: 0  (7 + 11 from earlier sections, 12 from 1.3)
+</pre>
+<div class="done"><h4>Done when</h4><ul>
+<li>All 30 tests pass.</li>
+<li>You can draw a <code>HashMap</code> with chains on a whiteboard and walk through <code>put</code> in five steps.</li>
+<li>You can explain why the LRU test's key order is <code>[a, c]</code>, not <code>[c, a]</code>.</li></ul></div>
+<h3>Stretch tasks</h3>
+<ul>
+<li>Add <code>getOrDefault</code>, <code>containsKey</code> and an <code>Iterable&lt;K&gt;</code> over keys to <code>SimpleHashMap</code>. Make the iterator fail fast with a <code>modCount</code>, and test it.</li>
+<li>Time 100,000 <code>get</code> calls on <code>SimpleHashMap</code> with good keys versus <code>BadKey</code> using <code>System.nanoTime()</code>. Then do the same with <code>java.util.HashMap</code> and a <code>BadKey</code> that implements <code>Comparable</code>, and explain the difference (tree bins).</li>
+<li>Implement top-3 most expensive bookings with a <code>PriorityQueue</code> of size 3 using the <code>Booking</code> record from 1.2.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================= SELF-CHECK ======================= -->
+<div class="tab" data-tab="check" data-label="Self-check">
+<p class="intro">Answer each question out loud first, then open the model answer.</p>
+<details class="qa"><summary>How does HashMap.put work internally?</summary><div><p>It computes <code>hashCode()</code> and spreads it (<code>h ^ h &gt;&gt;&gt; 16</code>), computes the index as <code>(n-1) &amp; hash</code> (capacity is a power of two), then inserts into an empty bucket or walks the chain comparing the stored hash and then <code>equals</code>, replacing the value if the key exists. Chains over 8 become red-black trees when capacity is at least 64. When size exceeds capacity × 0.75, the table doubles and each node stays at <code>i</code> or moves to <code>i + oldCap</code>.</p></div></details>
+<details class="qa"><summary>Why is HashMap's capacity always a power of two?</summary><div><p>So the index can be computed with a bit mask, <code>(n-1) &amp; hash</code>, instead of a slower modulo, and so that during a resize each node either stays at its index or moves exactly <code>oldCap</code> positions, decided by one bit of the hash. The hash spreading step compensates for only the low bits being used.</p></div></details>
+<details class="qa"><summary>What is the worst-case lookup time of a HashMap and when does it happen?</summary><div><p>When many keys collide into one bucket (a bad or constant <code>hashCode</code>, or crafted keys). Since Java 8, chains longer than 8 become trees, giving O(log n) if the keys are <code>Comparable</code>; otherwise the tree has to search more widely and it can approach O(n). Before Java 8 it was always O(n) per bucket.</p></div></details>
+<details class="qa"><summary>When would you use LinkedList over ArrayList?</summary><div><p>Almost never. Reaching a position is O(n) through scattered nodes with poor cache locality, and each node costs ~24–32 bytes. ArrayList wins for lists even with some middle inserts, and ArrayDeque wins for queues and stacks. Linked nodes only help when you already hold a node and unlink it in O(1), as <code>LinkedHashMap</code> does internally.</p></div></details>
+<details class="qa"><summary>What does "amortized O(1)" mean for ArrayList.add?</summary><div><p>Most adds write into spare capacity in O(1). When full, the list grows by about 1.5× and copies all elements in O(n). Because growth is geometric, the total cost of n adds is O(n), so the average per add is constant, even though an individual add can be O(n).</p></div></details>
+<details class="qa"><summary>How do you build an LRU cache with the JDK?</summary><div><p>Extend <code>LinkedHashMap</code> with <code>accessOrder = true</code> (third constructor argument) so every access moves the entry to the end, and override <code>removeEldestEntry</code> to return <code>size() &gt; max</code>, which evicts the head (least recently used) after each insert. It isn't thread-safe; for concurrent caches use Caffeine.</p></div></details>
+<details class="qa"><summary>When do you choose TreeMap over HashMap?</summary><div><p>When you need sorted iteration or range and nearest queries: <code>floorKey</code>, <code>ceilingKey</code>, <code>headMap</code>, <code>tailMap</code>, <code>firstEntry</code>. You pay O(log n) per operation instead of O(1). It orders keys with <code>compareTo</code> or a <code>Comparator</code>, so that order must be consistent with equals.</p></div></details>
+<details class="qa"><summary>Is iterating a PriorityQueue sorted?</summary><div><p>No. It's a binary heap: only the head (index 0) is guaranteed to be the minimum. <code>poll()</code> repeatedly returns elements in sorted order, but iteration and <code>toString()</code> show heap order. For top-K, keep a heap of size K and poll when it exceeds K.</p></div></details>
+<details class="qa"><summary>What is the difference between List.copyOf and Collections.unmodifiableList?</summary><div><p><code>List.copyOf</code> creates an immutable snapshot (and rejects nulls); later changes to the source don't affect it. <code>Collections.unmodifiableList</code> wraps the source in a read-only view: you can't modify through the view, but changes made to the source are visible. Only the copy is a defensive copy.</p></div></details>
+<details class="qa"><summary>Why do you get ConcurrentModificationException, and how do you avoid it?</summary><div><p>Collections count structural changes in <code>modCount</code>. An iterator records it at creation and throws on <code>next()</code> if it changed, typically because the same thread removed from the collection inside a for-each loop. Use <code>removeIf</code>, or <code>Iterator.remove()</code>, or collect changes and apply them after the loop. For truly concurrent access use concurrent collections with snapshot or weakly consistent iterators.</p></div></details>
+</div>
+</article>

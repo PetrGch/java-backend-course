@@ -1,0 +1,3 @@
+Every backend service reads and writes bytes all day: files, network sockets, messages from Kafka, HTTP bodies. This section explains how Java moves those bytes, how it turns them into text and objects, how to process data far larger than your memory, and why Java's built-in serialization is a security risk you should avoid.
+
+We'll go in three parts. Classic I/O: streams and readers, the decorator design, buffering and charsets. NIO dot 2: the Files and Path API, then channels, buffers, memory-mapped files and zero-copy. And objects as bytes: Java serialization and how to make it safe, and JSON with Jackson, which is what you'll actually use.

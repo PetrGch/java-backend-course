@@ -1,0 +1,3 @@
+Why start with basics if you are preparing for senior roles? Because interviewers use them as a fast filter. Almost every candidate knows the definitions. What separates a senior answer is the mechanism, the trade-off, and a consequence in production.
+
+Take “is Java pass-by-reference?”. A mid-level answer says objects are passed by reference. A senior answer says Java is always pass-by-value, that the value of an object variable is a reference, and shows a method that reassigns its parameter with no effect on the caller. Or take inheritance versus composition: everyone says “prefer composition”. A senior shows the bug that inheritance causes and explains when inheritance is still the right tool. That is the level this chapter aims for.

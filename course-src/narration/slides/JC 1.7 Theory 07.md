@@ -1,0 +1,5 @@
+Exceptions should be translated at each boundary, so that every layer speaks its own language.
+
+Follow the picture. The payment vendor's library throws an IOException: a low-level, technical failure. Our gateway client is an adapter, so it catches that and throws our domain exception, PaymentDeclined, passing the IOException as the cause. The booking service above doesn't know or care about sockets; it just lets PaymentDeclined pass. And the API layer, in one central place, turns it into an HTTP 402 response in the problem details format standardized by RFC 9457, with a status, a title, a detail and our stable code. In Spring you'll do that central mapping with a ControllerAdvice in Chapter 6.
+
+Two rules make this work. First, always keep the cause, so the log still shows the original IOException with its stack trace. Second, the client gets a clean, safe message. Stack traces, SQL, class names and internal hostnames go to the log, never into a response, because they help attackers and confuse users. In the lab, an unknown NullPointerException becomes a generic 500 response, and a test checks that no internal detail leaks.

@@ -1,0 +1,5 @@
+Why does buffering matter so much? An unbuffered read can be a system call: the CPU leaves your program, enters the operating system kernel, does the read, and comes back. That round trip costs far more than copying a byte. Reading a hundred-megabyte file one byte at a time means about a hundred million system calls. With an eight-kilobyte buffer it's about twelve thousand eight hundred, and with sixty-four kilobytes about sixteen hundred. Same data, thousands of times fewer trips.
+
+A buffer reads a big block in one call and then serves your small reads from memory. Writing works in reverse: data collects in the buffer and is written in blocks. That's why you must flush or close a writer, otherwise the last partial block never reaches the file. Try-with-resources handles that for you.
+
+And look at the loop on the left. It reads one line, processes it, and forgets it. Only the buffer and the current line are in memory, so it uses constant memory whether the file is ten kilobytes or fifty gigabytes. That's the shape of every large import you'll write, including today's lab.

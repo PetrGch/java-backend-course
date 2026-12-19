@@ -1,0 +1,3 @@
+When something breaks in production, you usually start from an exception and its stack trace in the logs. So the way a codebase throws, wraps and reports failures decides whether you find the cause in five minutes or in five hours. That's why interviewers ask about error handling: they want to see design, not just try and catch.
+
+We'll go in three parts. The model: the Throwable hierarchy, checked versus unchecked exceptions, try-with-resources and the traps in finally. Design: a domain exception hierarchy, translating exceptions across layers, and turning them into API error responses. And judgment: the common anti-patterns, handling interruption, when errors as values are better, and what exceptions cost.

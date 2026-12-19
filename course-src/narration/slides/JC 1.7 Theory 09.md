@@ -1,0 +1,5 @@
+One checked exception deserves special attention: InterruptedException. It's not an error. Interruption is Java's cooperative way of asking a thread to stop. Every thread has an interrupted flag. Blocking methods like sleep, wait, join or BlockingQueue dot take check it; when it's set, they clear the flag and throw InterruptedException.
+
+Notice that: the flag is cleared when the exception is thrown. So if you catch it and do nothing, the stop request is lost forever. An executor that is shutting down, a cancelled web request, or Future dot cancel with true can no longer stop that thread. The classic symptom is an application that hangs on shutdown.
+
+There are two correct options. Either declare throws InterruptedException and let the caller decide. Or, if you can't, for example inside a Runnable, catch it, restore the flag by calling Thread dot currentThread dot interrupt, and finish your work quickly. In the lab, a test interrupts the current thread, calls a sleeping method, and checks that the flag is still set afterwards. We'll build on this a lot in Chapter 2.

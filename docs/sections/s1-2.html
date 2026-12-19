@@ -1,0 +1,669 @@
+<article class="sec" data-id="1.2" data-title="Object contract, immutability, strings">
+<div class="crumb"><a href="#home">Course map</a> › Chapter 1 · Modern Java Core</div>
+<h1 class="sec-title">1.2 Object contract, immutability, strings</h1>
+<div class="sec-meta"><span>Recap video 2 min</span><span>Theory video 12 min</span><span>Lab 60–90 min</span><span>Self-check 10 questions</span></div>
+<div class="goals"><h3>After this section you can explain</h3><ul>
+<li>How a <code>HashMap</code> uses <code>hashCode</code> and <code>equals</code>, and the exact bugs you get when they disagree.</li>
+<li>The five rules of the <code>equals</code> contract, and why inheritance breaks them.</li>
+<li>When to use <code>Comparable</code> versus <code>Comparator</code>, and what “consistent with equals” means (the <code>BigDecimal</code> trap).</li>
+<li>Why immutable objects are valuable, and the rules for building one, including defensive copies.</li>
+<li>What a record generates, and why it is only shallowly immutable.</li>
+<li>How strings are stored, pooled and concatenated, and when <code>==</code> on strings appears to work.</li></ul></div>
+
+<!-- ======================= RECAP ======================= -->
+<div class="tab" data-tab="recap" data-label="Recap" data-next="Theory">
+<p class="intro">A short refresh of Section 1.1, then today’s plan: what the theory covers and what you build in the lab.</p>
+<div class="deck">
+<section class="slide mint">
+<div class="hd"><p class="eb">RECALL FIRST · SECTION 1.1</p><h2>Answer these out loud before the recap</h2></div>
+<div class="col"><div class="card t"><p class="k-l">QUESTION 1</p><p style="font-size:31px;color:#0F172A">Is Java pass-by-value or pass-by-reference, and how would you prove it?</p></div><div class="card t"><p class="k-l">QUESTION 2</p><p style="font-size:31px;color:#0F172A">Why did the HashSet subclass count 6 additions instead of 3?</p></div><div class="card t"><p class="k-l">QUESTION 3</p><p style="font-size:31px;color:#0F172A">What does a subclass method see if the parent constructor calls it?</p></div></div>
+<p class="sm">Pause the video and answer each one in a sentence or two. Then compare with the next slides.</p>
+<aside class="say"><p>Before we recap Section 1.1, try to answer three questions out loud. Pulling an answer out of your memory, even a rough one, is what makes it stick. Pause the video whenever you need a moment.</p><p>One: Is Java pass-by-value or pass-by-reference, and how would you prove it?</p> <p>Two: Why did the HashSet subclass count 6 additions instead of 3?</p> <p>Three: What does a subclass method see if the parent constructor calls it?</p><p>Got your answers? Now compare them with the recap.</p></aside>
+</section>
+
+
+<section class="slide mint">
+<div class="hd"><p class="eb">RECAP OF 1.1</p><h2>The platform in four sentences</h2></div>
+<div class="g2">
+<div class="card t"><h3>Bytecode + JIT</h3><p><code>javac</code> produces portable bytecode. The JVM interprets it first, then compiles hot code to machine code using runtime profiles. That is why services speed up after warm-up.</p></div>
+<div class="card t"><h3>Pass-by-value</h3><p>Every argument is copied. For objects the copy is a reference: a method can change the shared object, but can't make the caller's variable point elsewhere.</p></div>
+<div class="card am"><h3>Dispatch</h3><p>Instance methods follow the runtime type. Overloads, fields and static methods follow the declared type.</p></div>
+<div class="card am"><h3>Initialization</h3><p>Parent before child; field initializers after <code>super()</code>. Calling an overridable method from a constructor sees <code>null</code> fields.</p></div>
+</div>
+<aside class="say"><p>Quick recap of Section 1.1. Java compiles to portable bytecode. The JVM interprets it at first and then JIT-compiles the hot code, using what it learned at runtime, which is why services get faster after warm-up.</p><p>Java is always pass-by-value. For objects, the value that gets copied is a reference, so a method can change a shared object but can never re-point the caller's variable.</p><p>Instance methods dispatch on the runtime type of the object, while overloads, fields and static methods are resolved on the declared type.</p><p>And initialization goes parent first, with a subclass's field initializers running only after super returns. That's why calling an overridable method from a constructor sees null fields.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">RECAP OF 1.1</p><h2>Composition over inheritance</h2></div>
+<div class="row">
+<div class="col"><p class="body">Extending <code>HashSet</code> to count additions reported <b>6</b> after adding 3 elements, because the inherited <code>addAll</code> calls our overridden <code>add</code>. The subclass depended on the parent's undocumented self-use: the <b>fragile base class</b> problem.</p>
+<p class="body">The fix was a <b>forwarding wrapper</b>: hold any <code>Set</code> in a field and delegate to it. Our <code>add</code> is then called only by our callers, and the wrapper works with any set implementation.</p></div>
+<div class="col"><div class="card t"><p class="k-l">CARRY FORWARD</p><p>Today's <code>equals</code> problems come from the same place: inheritance makes it hard to keep a contract that involves two objects. Records and final classes avoid it.</p></div>
+<div class="card"><p class="k-l">YOUR LAB OUTPUT</p><p><code>course.s1_1</code> with 7 passing tests: the double-count bug, the wrapper fix, initialization order and pass-by-value.</p></div></div>
+</div>
+<aside class="say"><p>The second big idea from 1.1 was composition over inheritance. When we extended HashSet to count additions, we got six instead of three, because HashSet's inherited addAll calls our overridden add. Our subclass depended on an internal detail of its parent, the fragile base class problem. The fix was a forwarding wrapper that holds any Set and delegates to it.</p><p>Keep that in mind today: the equals contract runs into a very similar problem with inheritance, because equals involves two objects that might be of different subclasses. Records and final classes are the clean way out. If your lab is done, you have the package course dot s1 underscore 1 with seven passing tests.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">TODAY · SECTION 1.2</p><h2>Today's plan: Object contract, immutability, strings</h2></div>
+<div class="g3">
+<div class="card t"><p class="k-l">THEORY VIDEO · 12 MIN</p><ul><li>How HashMap uses equals and hashCode</li><li>The equals contract and inheritance</li><li>Comparable, Comparator, BigDecimal</li><li>Immutability, records, strings</li></ul></div>
+<div class="card am"><p class="k-l">LAB · 60–90 MIN</p><ul><li><code>Money</code>, <code>TimeSlot</code>, <code>BookingId</code> as records</li><li>A deeply immutable <code>Booking</code></li><li>Reproduce the contract bugs</li><li>Done: 18 tests pass</li></ul></div>
+<div class="card vi"><p class="k-l">SELF-CHECK · ~20 MIN</p><ul><li>10 interview questions</li><li>Answer out loud first</li><li>Then open the model answer</li><li>Misses go on your gaps list</li></ul></div>
+</div>
+<p class="call">Order: <b>theory video → lab → self-check</b>. About 1 h 32 min to 2 h 07 min in total.</p>
+<aside class="say"><p>Here's today's plan. The theory video, about twelve minutes, covers how a HashMap uses equals and hashCode and what breaks when they disagree, the equals contract and why inheritance breaks it, Comparable versus Comparator with the BigDecimal trap, and immutability, records and strings. In the lab you build value objects for the booking domain: Money, TimeSlot and BookingId as records, and a Booking that is deeply immutable. Then you reproduce the contract bugs on purpose. You're done when all eighteen tests pass. Then answer the ten self-check questions out loud.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= THEORY ======================= -->
+<div class="tab" data-tab="theory" data-label="Theory" data-next="Lab">
+<p class="intro">Play the video lecture. The slide under it follows the voice, so you can read along or pause on a slide. The folded transcript has everything the teacher says.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SECTION 1.2 · MODERN JAVA CORE</p><h1>Object contract, immutability, strings</h1></div>
+<p class="lead" style="max-width:1450px">Every class you write is used as a map key, a set element or a sorted item sooner or later. This section covers the contracts that make that safe, how to build objects that never change, and how Java stores and builds strings.</p>
+<div class="g3" style="margin-top:16px">
+<div class="card t"><h3>The contracts</h3><p><code>equals</code>, <code>hashCode</code>, <code>compareTo</code>, and what breaks when they disagree.</p></div>
+<div class="card t"><h3>Immutability</h3><p>Why it pays off, the rules, defensive copies, records.</p></div>
+<div class="card t"><h3>Strings</h3><p>Immutability, the pool, <code>==</code> vs <code>equals</code>, efficient building.</p></div>
+</div>
+<aside class="say"><p>Every class you write ends up as a map key, a set element or an item in a sorted list sooner or later. When that happens, Java relies on a few methods behaving according to a contract: equals, hashCode and compareTo. If they don't, you get bugs that are very hard to see: elements that are “in” a set but can't be found, maps that lose entries, sorted sets that silently drop items.</p><p>So this section has three parts. First, the contracts and the bugs you get when they disagree. Second, immutability: why objects that never change are so valuable, the rules to build one, and what records give you. Third, strings: why they are immutable, how the string pool works, and how to build strings efficiently.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE CONTRACTS</p><h2>How a HashMap finds your key</h2></div>
+<div class="row">
+<svg width="910" height="520" viewBox="0 0 910 520" aria-label="HashMap lookup: get(key) computes key.hashCode, picks a bucket from the hash, then walks the bucket comparing entries with equals until one matches">
+ <rect x="0" y="20" width="250" height="90" rx="14" fill="#fff" stroke="#0F766E" stroke-width="3"/><text x="125" y="75" font-size="28" font-weight="700" text-anchor="middle" fill="#0F172A">get(key)</text>
+ <path d="M125 112 V160" stroke="#64748B" stroke-width="4"/><path d="M113 155 L125 175 L137 155 Z" fill="#64748B"/>
+ <rect x="0" y="180" width="250" height="110" rx="14" fill="#fff" stroke="#0F766E" stroke-width="3"/><text x="125" y="225" font-size="26" font-weight="700" text-anchor="middle" fill="#0F172A">1. hashCode()</text><text x="125" y="262" font-size="22" text-anchor="middle" fill="#334155">picks the bucket</text>
+ <path d="M125 292 V340" stroke="#64748B" stroke-width="4"/><path d="M113 335 L125 355 L137 335 Z" fill="#64748B"/>
+ <rect x="0" y="360" width="250" height="110" rx="14" fill="#fff" stroke="#B45309" stroke-width="3"/><text x="125" y="405" font-size="26" font-weight="700" text-anchor="middle" fill="#0F172A">2. equals()</text><text x="125" y="442" font-size="22" text-anchor="middle" fill="#334155">finds the entry in it</text>
+ <text x="330" y="40" font-size="24" font-weight="700" fill="#115E59">BUCKET ARRAY</text>
+ <g font-size="22" fill="#334155">
+ <rect x="330" y="60" width="90" height="70" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="375" y="103" text-anchor="middle">0</text>
+ <rect x="330" y="130" width="90" height="70" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="375" y="173" text-anchor="middle">1</text>
+ <rect x="330" y="200" width="90" height="70" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="375" y="243" text-anchor="middle">2</text>
+ <rect x="330" y="270" width="90" height="70" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="375" y="313" text-anchor="middle">3</text>
+ </g>
+ <path d="M252 235 C290 235 290 165 322 165" stroke="#0F766E" stroke-width="4" fill="none"/>
+ <path d="M422 165 H470" stroke="#64748B" stroke-width="3"/>
+ <rect x="475" y="130" width="190" height="70" rx="10" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="570" y="173" font-size="22" text-anchor="middle" fill="#334155">“bob” → …</text>
+ <path d="M667 165 H705" stroke="#64748B" stroke-width="3"/>
+ <rect x="710" y="130" width="190" height="70" rx="10" fill="#FEF3C7" stroke="#B45309" stroke-width="3"/><text x="805" y="173" font-size="22" text-anchor="middle" fill="#0F172A">“ann” → ✓</text>
+ <text x="330" y="420" font-size="24" fill="#334155">Different hash → wrong bucket → equals is</text>
+ <text x="330" y="455" font-size="24" fill="#334155">never even called. That is why the two</text>
+ <text x="330" y="490" font-size="24" fill="#334155">methods must agree.</text>
+</svg>
+<div class="col">
+<p class="body">A hash table does two steps. <b>hashCode</b> narrows the search to one bucket. <b>equals</b> then compares the key with the few entries in that bucket.</p>
+<p class="body">If two equal objects return different hash codes, the lookup searches the wrong bucket and reports “not found”, even though an equal key is in the map.</p>
+<div class="call">Contract link: <b>a.equals(b) ⇒ a.hashCode() == b.hashCode()</b>. The reverse is not required: unequal objects may share a hash (a collision).</div>
+</div>
+</div>
+<aside class="say"><p>To understand the contracts, look at how a HashMap finds a key, because that's where they matter most. A lookup is two steps. First, the map calls hashCode on your key and uses the result to pick one bucket out of an array. Second, inside that bucket, it calls equals on the few entries there until one matches.</p><p>Now imagine two objects that are equal, but return different hash codes. You put one in the map. Later you look up with the other. Its hash code points to a different bucket, and equals is never even called on the right entry. The map says “not found”, although an equal key is sitting right there.</p><p>That's why the contract links the two methods: if two objects are equal, they must have the same hash code. The reverse isn't required. Two different objects can share a hash code; that's a collision, and it only costs a bit of speed because equals sorts it out inside the bucket.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE CONTRACTS</p><h2>The equals contract: five rules</h2></div>
+<div class="row">
+<table style="align-self:flex-start">
+<tr><th style="width:34%">Rule</th><th>Meaning</th></tr>
+<tr><td><b>Reflexive</b></td><td><code>x.equals(x)</code> is true</td></tr>
+<tr><td><b>Symmetric</b></td><td>x equals y exactly when y equals x</td></tr>
+<tr><td><b>Transitive</b></td><td>x = y and y = z, then x = z</td></tr>
+<tr><td><b>Consistent</b></td><td>same answer while the fields don't change</td></tr>
+<tr><td><b>Null</b></td><td><code>x.equals(null)</code> is false, never an exception</td></tr>
+</table>
+<pre class="code xs">
+final class Point {
+    private final int x, y;
+
+    @Override public boolean equals(Object o) {
+        if (this == o) return true;          // fast path
+        if (!(o instanceof Point p)) return false;
+        return x == p.x && y == p.y;
+    }
+
+    @Override public int hashCode() {
+        return Objects.hash(x, y);  // same fields
+    }
+}
+</pre>
+</div>
+<p class="sm">Compare <code>double</code> fields with <code>Double.compare</code>, objects with <code>Objects.equals</code>. Use the <b>same fields</b> in <code>equals</code> and <code>hashCode</code>. A record generates both correctly.</p>
+<aside class="say"><p>The equals method has a contract with five rules. Reflexive: an object equals itself. Symmetric: if x equals y, then y equals x. Transitive: if x equals y and y equals z, then x equals z. Consistent: the answer doesn't change as long as the fields used don't change. And equals with null returns false; it never throws.</p><p>On the right is the standard way to write it by hand. First an identity check as a fast path. Then an instanceof pattern, which also handles null, because null is never an instance of anything. Then compare the significant fields. And hashCode uses exactly the same fields, here through Objects dot hash.</p><p>A few details. Compare double fields with Double dot compare, because plain double equality treats negative zero and NaN in surprising ways. Compare object fields with Objects dot equals, which is null-safe. And in practice, if the class is a simple data carrier, make it a record: it generates equals, hashCode and toString from its components, correctly, every time.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE CONTRACTS</p><h2>Three bugs you will see in real code</h2></div>
+<div class="g3">
+<div class="card rd"><p class="k-l rd">1 · EQUALS WITHOUT HASHCODE</p><p>Two equal objects get identity-based hash codes from <code>Object</code>. <code>set.contains(new Point(1,2))</code> returns <b>false</b> right after you added an equal point.</p></div>
+<div class="card rd"><p class="k-l rd">2 · MUTABLE KEY</p><p>A key's fields change after <code>put</code>, so its hash changes. <code>get</code> searches the new bucket and returns <b>null</b>, while <code>size()</code> still counts the lost entry: a memory leak.</p></div>
+<div class="card rd"><p class="k-l rd">3 · EQUALS ACROSS SUBCLASSES</p><p><code>ColorPoint extends Point</code> adds a color. Either symmetry breaks (point equals colorPoint, but not back), or transitivity breaks. No clean <code>equals</code> exists.</p></div>
+</div>
+<div class="g2">
+<div class="call"><b>Fixes:</b> override both methods together; make keys immutable; make value classes <code>final</code> or records, and use composition (a <code>ColorPoint</code> <i>has</i> a <code>Point</code>).</div>
+<div class="call am"><b>instanceof vs getClass():</b> <code>getClass()</code> keeps symmetry but means a harmless subclass is never equal to its parent, which breaks the Liskov substitution principle.</div>
+</div>
+<aside class="say"><p>Here are the three equals bugs you'll actually meet. In the lab you'll reproduce the first two.</p><p>First, overriding equals but not hashCode. Equal objects keep the identity-based hash code inherited from Object, so they land in different buckets. You add a point to a HashSet, ask whether it contains an equal point, and get false.</p><p>Second, mutable keys. You put an object into a HashMap, then change one of the fields used in hashCode. Its hash is now different, so get searches a different bucket and returns null. The entry is still inside, size still counts it, but you can never reach it again. That's a memory leak in a long-running cache.</p><p>Third, equals across subclasses. A ColorPoint extends Point and adds a color. If ColorPoint's equals compares colors and Point's doesn't, then point equals colorPoint, but colorPoint doesn't equal point: symmetry is broken. Every attempted fix breaks transitivity instead. Effective Java proves there's no clean way to add a value field in a subclass and keep the contract. The fix is the one from 1.1: composition. A ColorPoint has a Point. Some code uses getClass instead of instanceof to keep symmetry, but then a subclass that adds nothing is never equal to its parent, which violates the substitution principle.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE CONTRACTS</p><h2>Comparable, Comparator and “consistent with equals”</h2></div>
+<div class="row">
+<div class="col">
+<div class="card t"><p class="k-l">COMPARABLE · NATURAL ORDER</p><p>One built-in order, implemented by the class: <code>String</code>, <code>Integer</code>, <code>LocalDate</code>. Used by <code>TreeSet</code>, <code>Collections.sort</code>.</p></div>
+<div class="card t"><p class="k-l">COMPARATOR · ANY ORDER</p><p>An external strategy, as many as you need:</p><pre class="code xs">
+Comparator.comparing(Guest::last)
+          .thenComparing(Guest::first)
+          .reversed();
+</pre></div>
+<p class="sm">Never compare with subtraction (<code>a - b</code>): it overflows for large values. Use <code>Integer.compare</code>.</p>
+</div>
+<div class="col">
+<p class="body"><b>Consistent with equals</b> means <code>compareTo</code> returns 0 exactly when <code>equals</code> is true. <code>BigDecimal</code> isn't:</p>
+<table>
+<tr><th>1.0 vs 1.00</th><th>Result</th></tr>
+<tr><td><code>equals</code></td><td class="no">false (scale differs)</td></tr>
+<tr><td><code>compareTo</code></td><td class="ok">0 (same value)</td></tr>
+<tr><td><code>HashSet</code> size</td><td><b>2</b></td></tr>
+<tr><td><code>TreeSet</code> size</td><td><b>1</b></td></tr>
+</table>
+<p class="sm">Same data, different collection, different answer. In money code, normalize the scale (the lab's <code>Money</code> does).</p>
+</div>
+</div>
+<aside class="say"><p>Ordering has two interfaces. Comparable is the natural order, built into the class itself: Strings sort alphabetically, numbers numerically, dates chronologically. TreeSet, TreeMap and Collections dot sort use it by default.</p><p>Comparator is an external strategy, and you can have as many as you like. The modern way is to compose them: Comparator dot comparing by last name, then comparing by first name, reversed if you need. One classic mistake: comparing integers by subtracting them. For large values the subtraction overflows and flips the sign. Use Integer dot compare.</p><p>Now the subtle part: “consistent with equals”. It means compareTo returns zero exactly when equals returns true. BigDecimal breaks this on purpose. One point zero and one point zero zero have the same value, so compareTo says zero, but different scales, so equals says false. Put both into a HashSet, which uses equals, and you get two elements. Put them into a TreeSet, which uses compareTo, and you get one. Same data, different answer. In money code, that's exactly why you normalize the scale, and the Money record in today's lab does just that.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">IMMUTABILITY</p><h2>Why immutable objects pay off</h2></div>
+<div class="g3">
+<div class="card t"><h3>Thread-safe for free</h3><p>No state changes, so no races and no locks. Share one instance across threads freely.</p></div>
+<div class="card t"><h3>Safe keys</h3><p>The hash code can never change, so map and set entries can't get lost. <code>String</code> even caches its hash.</p></div>
+<div class="card t"><h3>Easy to reason about</h3><p>An object passed to a method comes back exactly as it was. No “who changed this?” debugging.</p></div>
+<div class="card t"><h3>Free sharing and caching</h3><p>Return the same instance many times: <code>Integer.valueOf</code>, <code>List.of()</code>, constants.</p></div>
+<div class="card t"><h3>Failure atomicity</h3><p>An operation builds a new object or fails; the old one is never half-updated.</p></div>
+<div class="card am"><h3>The cost</h3><p>A new object for every change. Short-lived objects are cheap in a generational GC; for big, hot structures use a builder or a mutable working copy.</p></div>
+</div>
+<aside class="say"><p>Let's move to immutability: objects whose state never changes after construction. Why does every senior engineer push for them?</p><p>They're thread-safe for free. If nothing ever changes, there's no race condition and no need for a lock. You can share one instance across any number of threads.</p><p>They're safe as keys. The hash code can never change, so you can't lose an entry the way we just saw. String goes further and caches its hash code after the first call.</p><p>They're easy to reason about. When you pass one to a method, you know it comes back unchanged, which removes a whole class of debugging sessions.</p><p>They can be shared and cached: Integer dot valueOf returns cached instances for small numbers, and List dot of with no arguments can return the same empty list every time.</p><p>And they give failure atomicity: an operation either produces a new object or fails, but never leaves the old object half-updated.</p><p>The cost is allocation: every change creates a new object. In practice, short-lived objects are very cheap in a generational garbage collector. For large structures that change in a hot loop, use a builder or a mutable working copy, then freeze it.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">IMMUTABILITY</p><h2>Five rules for an immutable class</h2></div>
+<div class="row">
+<ol style="align-self:flex-start">
+<li>No setters or other methods that change state.</li>
+<li>Make the class <code>final</code>, so no subclass can add mutable state.</li>
+<li>Make all fields <code>private final</code>.</li>
+<li>Copy mutable inputs <b>in</b> (constructor) and never hand out mutable internals (<b>out</b>).</li>
+<li>Don't let <code>this</code> escape during construction.</li>
+</ol>
+<pre class="code xs">
+public final class Schedule {
+    private final List&lt;TimeSlot&gt; slots;
+
+    public Schedule(List&lt;TimeSlot&gt; slots) {
+        this.slots = List.copyOf(slots); // copy IN
+    }
+
+    public List&lt;TimeSlot&gt; slots() {
+        return slots;  // safe: already unmodifiable
+    }
+
+    public Schedule with(TimeSlot s) { // "change" =
+        var next = new ArrayList&lt;&gt;(slots); // new object
+        next.add(s);
+        return new Schedule(next);
+    }
+}
+</pre>
+</div>
+<p class="sm">Without the copy, a caller keeps a reference to the list it passed and can change your “immutable” object later. <code>Collections.unmodifiableList</code> is only a read-only <b>view</b> of that same list.</p>
+<aside class="say"><p>Here are the five rules for an immutable class. One: no setters or any other method that changes state. Two: make the class final, otherwise a subclass can add mutable state and break your guarantees. Three: all fields private and final. Four: defensive copies. Copy mutable inputs coming in through the constructor, and never hand out your mutable internals. Five: don't let this escape during construction, for example by registering yourself as a listener in the constructor.</p><p>Rule four is the one people forget. Look at the Schedule class. The constructor receives a list. If we just stored it, the caller would still hold a reference to the same list, and could add slots to our “immutable” schedule tomorrow. So we store List dot copyOf, which makes an unmodifiable snapshot. Because the stored list is already unmodifiable, the getter can return it directly. And “changing” a schedule means creating a new one, as the with method shows.</p><p>Watch out for one trap: Collections dot unmodifiableList is only a read-only view. It blocks writes through the view, but if someone still holds the original list and changes it, your view changes too. List dot copyOf makes a real copy.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">IMMUTABILITY</p><h2>Records: what you get, and what you don't</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+public record Money(BigDecimal amount,
+                    Currency currency) {
+    public Money {                  // compact constructor
+        Objects.requireNonNull(currency);
+        amount = amount.setScale(   // normalize
+            currency.getDefaultFractionDigits(),
+            RoundingMode.UNNECESSARY);
+    }
+    public Money plus(Money o) { ... } // own methods
+}
+</pre>
+<div class="card t"><p class="k-l">GENERATED FOR YOU</p><p><code>private final</code> fields, a canonical constructor, accessors <code>amount()</code> and <code>currency()</code>, and <code>equals</code>, <code>hashCode</code>, <code>toString</code> over all components.</p></div>
+</div>
+<div class="col">
+<div class="card am"><p class="k-l am">SHALLOW, NOT DEEP</p><p>A <code>List</code> component can still be changed through the caller's reference. Copy it in the compact constructor with <code>List.copyOf</code>.</p></div>
+<div class="card"><p class="k-l">LIMITS</p><p>Records are <code>final</code> and extend <code>java.lang.Record</code>, so they can't extend another class, but they can implement interfaces. No extra instance fields.</p></div>
+<div class="card"><p class="k-l">USE FOR</p><p>Value objects, DTOs, map keys, events, query results. Not for JPA entities, which need a no-arg constructor and mutable state.</p></div>
+</div>
+</div>
+<aside class="say"><p>Records, final since Java 16, are the easiest way to get a correct immutable value class. From one line, the compiler generates private final fields for each component, a canonical constructor, accessor methods named after the components, and equals, hashCode and toString over all components.</p><p>The compact constructor is where you validate and normalize. It has no parameter list, and you assign to the parameters, not the fields. In this Money record we reject a null currency and normalize the amount's scale to the currency's digits, so ten, ten point zero and ten point zero zero become the same value, and equals works the way a human expects. RoundingMode dot UNNECESSARY means ten point zero zero one dollars throws instead of being rounded silently.</p><p>Know the limits. A record is only shallowly immutable: a List component can still be changed through the caller's reference, so copy it in the compact constructor. Records are final and already extend java dot lang dot Record, so they can't extend another class, but they can implement interfaces and have their own methods. And they're perfect for value objects, DTOs, keys, events and query results, but not for JPA entities, which need a no-argument constructor and mutable state.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">STRINGS</p><h2>String is immutable, pooled and compact</h2></div>
+<div class="row">
+<div class="col">
+<div class="card t"><p class="k-l">WHY IMMUTABLE</p><p>Security (a checked file name or URL can't change after the check), a cached hash code for fast map keys, and safe sharing in the pool.</p></div>
+<div class="card t"><p class="k-l">COMPACT STRINGS (JAVA 9+)</p><p>Stored as a <code>byte[]</code>: one byte per character for Latin-1 text, two for others. Halves memory for typical ASCII data.</p></div>
+</div>
+<div class="col">
+<pre class="code xs">
+String a = "booking";           // from the pool
+String b = "booking";           // same pooled object
+String c = new String("booking"); // new heap object
+
+a == b            // true  (same object)
+a == c            // false (different objects)
+a.equals(c)       // true  (same content)
+a == c.intern()   // true  (pooled instance)
+</pre>
+<div class="call am">“<code>==</code> worked in my test” usually means both strings were literals. Strings from user input, files or <code>concat</code> are new objects. Always use <code>equals</code>.</div>
+</div>
+</div>
+<aside class="say"><p>Strings deserve their own slides because they're the most used objects in any backend.</p><p>String is immutable for three reasons. Security: once code has checked a file name or a URL, nobody can change it afterwards. Performance: the hash code is computed once and cached, which makes strings fast map keys. And sharing: because they can't change, identical literals can share one object in the string pool.</p><p>Since Java 9, strings are compact: internally a byte array, using one byte per character when all characters fit in Latin-1, and two bytes otherwise. For typical ASCII-heavy backend data, that halves the memory used by strings.</p><p>Now the pool and the classic trap. Two identical literals, a and b, point to the same pooled object, so a double-equals b is true. New String always creates a separate object, so a double-equals c is false, while equals compares content and says true. Calling intern returns the pooled instance. That's why “double equals worked in my test” is so dangerous: in the test both values were literals. Strings that come from user input, files, the network or concatenation at runtime are new objects. Always compare strings with equals.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">STRINGS</p><h2>Building strings efficiently</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+// O(n²): every += copies the whole string so far
+String report = "";
+for (Booking b : bookings) report += b.id() + "\n";
+
+// O(n): one growing buffer
+var sb = new StringBuilder(bookings.size() * 40);
+for (Booking b : bookings) sb.append(b.id()).append('\n');
+String fast = sb.toString();
+
+// Fine: a single expression, optimized by javac
+String msg = "Booking " + id + " for " + guest;
+</pre>
+<pre class="code xs">
+String json = """
+    {"id": "%s", "guests": %d}
+    """.formatted(id, guests.size());
+</pre>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">IN A LOOP</p><p><code>+=</code> creates a new string each time and copies everything so far: quadratic. A <code>StringBuilder</code> appends into one buffer; give it a size hint.</p></div>
+<div class="card t"><p class="k-l">ONE EXPRESSION</p><p>Plain <code>+</code> is fine. Since Java 9, javac compiles it to an <code>invokedynamic</code> call (<code>StringConcatFactory</code>) that sizes the result once.</p></div>
+<div class="card"><p class="k-l">STRINGBUFFER</p><p>The old synchronized version. Never needed in new code; builders are local variables.</p></div>
+</div>
+</div>
+<aside class="say"><p>Last topic: building strings. The classic mistake is plus-equals inside a loop. Each iteration creates a new string and copies everything built so far, so the total work grows with the square of the length. For ten thousand bookings that's tens of millions of character copies. A StringBuilder appends into one growing buffer, which is linear, and if you give it a size hint it doesn't even need to grow.</p><p>But don't over-correct. A single expression with plus, like “Booking” plus id plus “for” plus guest, is perfectly fine. Since Java 9 the compiler turns it into an invokedynamic call to StringConcatFactory, which computes the final size and builds the string in one go. Rewriting that into a StringBuilder makes the code worse, not faster.</p><p>StringBuffer is the old synchronized version of StringBuilder. You don't need it in new code, because a builder is almost always a local variable that only one thread sees.</p><p>And for multi-line text, like a JSON or SQL snippet in a test, use a text block with triple quotes, plus the formatted method to insert values.</p></aside>
+</section>
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SUMMARY</p><h2>What to say in an interview</h2></div>
+<div class="g2">
+<div class="card"><p>Hash collections call <code>hashCode</code> to find the bucket and <code>equals</code> inside it, so equal objects must have equal hash codes.</p></div>
+<div class="card"><p>Override both together, use the same fields, keep keys immutable. Don't add value fields in subclasses; use composition.</p></div>
+<div class="card"><p>Comparable is the natural order, Comparator any order. Watch “consistent with equals”: <code>BigDecimal</code> behaves differently in HashSet and TreeSet.</p></div>
+<div class="card"><p>Immutable objects are thread-safe, safe keys and easy to reason about. Rules: final class, private final fields, no setters, defensive copies.</p></div>
+<div class="card"><p>Records generate the boilerplate but are only shallowly immutable: copy collection components in the compact constructor.</p></div>
+<div class="card"><p>Compare strings with <code>equals</code>; build them in loops with <code>StringBuilder</code>; plain <code>+</code> is fine in one expression.</p></div>
+</div>
+<aside class="say"><p>Here's what to say in an interview. Hash-based collections call hashCode to pick the bucket and equals inside the bucket, so equal objects must have equal hash codes. Override both together over the same fields, and keep keys immutable. Don't add value fields in a subclass; use composition instead.</p><p>Comparable is the natural order, a Comparator is any order you compose. And remember consistency with equals: BigDecimal one point zero and one point zero zero give two elements in a HashSet and one in a TreeSet.</p><p>Immutable objects are thread-safe, safe as keys and easy to reason about. The rules: final class, private final fields, no setters, defensive copies in and out. Records generate the boilerplate, but they're only shallowly immutable, so copy collection components in the compact constructor.</p><p>And for strings: compare with equals, use a StringBuilder in loops, and plain plus in a single expression is fine. Now open the lab. You'll build Money, TimeSlot and Booking as records and reproduce every bug from today with a test.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= LAB ======================= -->
+<div class="tab" data-tab="lab" data-label="Lab" data-next="Self-check">
+<div class="prose">
+<h3>Lab 1.2 — Value objects for the booking domain, and the bugs they prevent</h3>
+<p>You will build the first domain types of the capstone (<code>Money</code>, <code>TimeSlot</code>, <code>BookingId</code>, <code>Booking</code>) as records with validation, then reproduce each contract bug from the theory with a failing-by-design class and a test. Package: <code>course.s1_2</code>. Time: 60–90 minutes.</p>
+<table><tr><th>You will build</th><th>It proves</th></tr>
+<tr><td><code>Money</code>, <code>TimeSlot</code>, <code>BookingId</code>, <code>Booking</code></td><td>Records plus a compact constructor give correct, validated, immutable values.</td></tr>
+<tr><td><code>BrokenPoint</code>, <code>MutableKey</code></td><td>Equals without hashCode, and mutable keys, lose data in hash collections.</td></tr>
+<tr><td>Tests on <code>BigDecimal</code>, comparators and strings</td><td>Consistency with equals, comparator chains, the string pool.</td></tr></table>
+
+<div class="step"><b>1</b><h3>Money: a record that normalizes its own value</h3></div>
+<p>Create <code>src/main/java/course/s1_2/Money.java</code>:</p>
+<pre class="code" data-file="src/main/java/course/s1_2/Money.java">package course.s1_2;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Currency;
+import java.util.Objects;
+
+/**
+ * Immutable money value. The amount is normalised to the currency's
+ * fraction digits (USD: 2), so 10, 10.0 and 10.00 are the same Money
+ * and equals()/hashCode() agree with what a human means.
+ */
+public record Money(BigDecimal amount, Currency currency) {
+
+    public Money {
+        Objects.requireNonNull(amount, "amount");
+        Objects.requireNonNull(currency, "currency");
+        // Throws ArithmeticException for 10.001 USD instead of silently rounding.
+        amount = amount.setScale(currency.getDefaultFractionDigits(), RoundingMode.UNNECESSARY);
+    }
+
+    public static Money of(String amount, String currencyCode) {
+        return new Money(new BigDecimal(amount), Currency.getInstance(currencyCode));
+    }
+
+    public Money plus(Money other) {
+        requireSameCurrency(other);
+        return new Money(amount.add(other.amount), currency);
+    }
+
+    public boolean isGreaterThan(Money other) {
+        requireSameCurrency(other);
+        return amount.compareTo(other.amount) &gt; 0;
+    }
+
+    private void requireSameCurrency(Money other) {
+        if (!currency.equals(other.currency)) {
+            throw new IllegalArgumentException(currency + " vs " + other.currency);
+        }
+    }
+
+    @Override
+    public String toString() {
+        return amount.toPlainString() + " " + currency.getCurrencyCode();
+    }
+}</pre>
+<div class="why"><b>Why normalize in the compact constructor:</b> the generated <code>equals</code> compares components with <code>BigDecimal.equals</code>, which includes the scale. Normalizing once at construction makes <code>10</code> and <code>10.00</code> the same <code>Money</code>, so it works as a map key and in sets. <code>RoundingMode.UNNECESSARY</code> turns “too many decimals” into an exception instead of a silent rounding error.</div>
+<div class="why"><b>Why BigDecimal from a String:</b> <code>new BigDecimal(0.1)</code> captures the binary approximation of 0.1 (0.1000000000000000055…). Always build money from strings or <code>BigDecimal.valueOf(long)</code>.</div>
+
+<div class="step"><b>2</b><h3>TimeSlot and BookingId</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_2/TimeSlot.java">package course.s1_2;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Objects;
+
+/** Immutable half-open interval [start, end). Instant is itself immutable. */
+public record TimeSlot(Instant start, Instant end) {
+
+    public TimeSlot {
+        Objects.requireNonNull(start, "start");
+        Objects.requireNonNull(end, "end");
+        if (!start.isBefore(end)) {
+            throw new IllegalArgumentException("start must be before end: " + start + " / " + end);
+        }
+    }
+
+    public Duration duration() {
+        return Duration.between(start, end);
+    }
+
+    /** Two half-open intervals overlap when each starts before the other ends. */
+    public boolean overlaps(TimeSlot other) {
+        return start.isBefore(other.end) &amp;&amp; other.start.isBefore(end);
+    }
+}</pre>
+<pre class="code" data-file="src/main/java/course/s1_2/BookingId.java">package course.s1_2;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/** A typed id: a BookingId can never be passed where a CustomerId is expected. */
+public record BookingId(UUID value) {
+
+    public BookingId {
+        Objects.requireNonNull(value, "value");
+    }
+
+    public static BookingId newId() {
+        return new BookingId(UUID.randomUUID());
+    }
+
+    public static BookingId parse(String text) {
+        return new BookingId(UUID.fromString(text));
+    }
+}</pre>
+<div class="why"><b>Why a half-open interval [start, end):</b> a 10:00–11:00 slot and an 11:00–12:00 slot touch but don't overlap. The overlap test <code>a.start &lt; b.end && b.start &lt; a.end</code> is the one you will reuse for double-booking checks in Chapter 8. <b>Why a typed id:</b> a method <code>cancel(BookingId)</code> can't be called with a customer's UUID by mistake; the compiler catches it.</div>
+
+<div class="step"><b>3</b><h3>Booking: make a record deeply immutable</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_2/Booking.java">package course.s1_2;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * A record is only SHALLOWLY immutable: a List component could still be
+ * changed through the caller's reference. List.copyOf makes an unmodifiable
+ * snapshot, so the record is deeply immutable.
+ */
+public record Booking(BookingId id, TimeSlot slot, Money price, List&lt;String&gt; guests) {
+
+    public Booking {
+        Objects.requireNonNull(id, "id");
+        Objects.requireNonNull(slot, "slot");
+        Objects.requireNonNull(price, "price");
+        guests = List.copyOf(guests);   // defensive copy IN; also rejects null elements
+    }
+    // No defensive copy OUT is needed: the stored list is already unmodifiable.
+}</pre>
+<p>Test the money rules and the full equals contract:</p>
+<pre class="code" data-file="src/test/java/course/s1_2/MoneyTest.java">package course.s1_2;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.HashSet;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class MoneyTest {
+
+    @Test
+    void sameValueWithDifferentScaleIsEqual() {
+        Money a = Money.of("10", "USD");
+        Money b = Money.of("10.00", "USD");
+        assertEquals(a, b);
+        assertEquals(a.hashCode(), b.hashCode());
+        assertEquals(1, new HashSet&lt;&gt;(Set.of(a)).size());
+    }
+
+    @Test
+    void equalsContract() {
+        Money x = Money.of("5", "EUR"), y = Money.of("5.00", "EUR"), z = Money.of("5.0", "EUR");
+        assertEquals(x, x);                                     // reflexive
+        assertTrue(x.equals(y) &amp;&amp; y.equals(x));                 // symmetric
+        assertTrue(x.equals(y) &amp;&amp; y.equals(z) &amp;&amp; x.equals(z));  // transitive
+        assertFalse(x.equals(null));                            // null
+        assertNotEquals(Money.of("5", "EUR"), Money.of("5", "USD"));
+    }
+
+    @Test
+    void rejectsMoreDecimalsThanTheCurrencyAllows() {
+        assertThrows(ArithmeticException.class, () -&gt; Money.of("10.001", "USD"));
+        assertEquals("1000 JPY", Money.of("1000", "JPY").toString());   // yen has no cents
+    }
+
+    @Test
+    void cannotMixCurrencies() {
+        assertThrows(IllegalArgumentException.class,
+                () -&gt; Money.of("1", "USD").plus(Money.of("1", "EUR")));
+        assertEquals(Money.of("3.50", "USD"), Money.of("1.25", "USD").plus(Money.of("2.25", "USD")));
+    }
+}</pre>
+<p>And immutability, overlap and the string pool:</p>
+<pre class="code" data-file="src/test/java/course/s1_2/ImmutabilityTest.java">package course.s1_2;
+
+import org.junit.jupiter.api.Test;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ImmutabilityTest {
+
+    static final Instant T0 = Instant.parse("2026-12-19T15:00:00Z");
+
+    @Test
+    void bookingKeepsASnapshotOfTheGuestList() {
+        List&lt;String&gt; guests = new ArrayList&lt;&gt;(List.of("Ann"));
+        Booking b = new Booking(BookingId.newId(), new TimeSlot(T0, T0.plusSeconds(3600)), Money.of("50", "USD"), guests);
+        guests.add("Mallory");                                   // caller changes its own list
+        assertEquals(List.of("Ann"), b.guests());                // booking is unaffected
+        assertThrows(UnsupportedOperationException.class, () -&gt; b.guests().add("Eve"));
+    }
+
+    @Test
+    void timeSlotValidatesAndDetectsOverlap() {
+        assertThrows(IllegalArgumentException.class, () -&gt; new TimeSlot(T0, T0));
+        var nine = new TimeSlot(T0, T0.plusSeconds(3600));
+        var ten = new TimeSlot(T0.plusSeconds(3600), T0.plusSeconds(7200));
+        var half = new TimeSlot(T0.plusSeconds(1800), T0.plusSeconds(5400));
+        assertFalse(nine.overlaps(ten));     // touching half-open intervals don't overlap
+        assertTrue(nine.overlaps(half));
+        assertEquals(3600, nine.duration().toSeconds());
+    }
+
+    @Test
+    void stringPoolAndIdentity() {
+        String a = "booking", b = "booking", c = new String("booking");
+        assertSame(a, b);               // literals share one pooled instance
+        assertNotSame(a, c);            // new String always creates an object
+        assertEquals(a, c);             // ...but equals compares content
+        assertSame(a, c.intern());      // intern() returns the pooled instance
+    }
+}</pre>
+<div class="warn"><b>Try it:</b> replace <code>List.copyOf(guests)</code> with plain <code>guests</code> and rerun. The first test fails: the caller's <code>guests.add("Mallory")</code> changed the booking. Put the copy back.</div>
+
+<div class="step"><b>4</b><h3>Reproduce the contract bugs</h3></div>
+<p>Two classes that are broken on purpose:</p>
+<pre class="code" data-file="src/main/java/course/s1_2/BrokenPoint.java">package course.s1_2;
+
+/** BROKEN ON PURPOSE: overrides equals() but not hashCode(). */
+public class BrokenPoint {
+    private final int x, y;
+
+    public BrokenPoint(int x, int y) { this.x = x; this.y = y; }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof BrokenPoint p)) return false;
+        return x == p.x &amp;&amp; y == p.y;
+    }
+    // hashCode() is inherited from Object: based on identity, so equal
+    // points land in different HashSet buckets.
+}</pre>
+<pre class="code" data-file="src/main/java/course/s1_2/MutableKey.java">package course.s1_2;
+
+import java.util.Objects;
+
+/** BROKEN ON PURPOSE: a HashMap key whose hashCode changes after insertion. */
+public class MutableKey {
+    private String name;
+
+    public MutableKey(String name) { this.name = name; }
+
+    public void rename(String newName) { this.name = newName; }
+
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof MutableKey k &amp;&amp; Objects.equals(name, k.name);
+    }
+
+    @Override
+    public int hashCode() { return Objects.hashCode(name); }
+}</pre>
+<p>Tests that capture what really happens:</p>
+<pre class="code" data-file="src/test/java/course/s1_2/ContractBugsTest.java">package course.s1_2;
+
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ContractBugsTest {
+
+    @Test
+    void equalsWithoutHashCodeBreaksHashSet() {
+        Set&lt;BrokenPoint&gt; set = new HashSet&lt;&gt;();
+        set.add(new BrokenPoint(1, 2));
+        assertTrue(new BrokenPoint(1, 2).equals(new BrokenPoint(1, 2)));
+        // Equal objects, different identity hash codes -&gt; looked up in the wrong bucket.
+        assertFalse(set.contains(new BrokenPoint(1, 2)));
+    }
+
+    @Test
+    void mutatingAKeyLosesTheEntry() {
+        Map&lt;MutableKey, String&gt; map = new HashMap&lt;&gt;();
+        MutableKey key = new MutableKey("alice");
+        map.put(key, "booking-1");
+        key.rename("bob");                         // hashCode changes
+        assertNull(map.get(key));                  // searched in the new bucket: not found
+        assertEquals(1, map.size());               // ...but the entry is still inside
+    }
+
+    @Test
+    void bigDecimalEqualsIsNotConsistentWithCompareTo() {
+        BigDecimal one = new BigDecimal("1.0"), oneOO = new BigDecimal("1.00");
+        assertNotEquals(one, oneOO);               // equals compares scale too
+        assertEquals(0, one.compareTo(oneOO));     // compareTo compares value only
+        assertEquals(2, new HashSet&lt;&gt;(List.of(one, oneOO)).size());   // uses equals
+        assertEquals(1, new TreeSet&lt;&gt;(List.of(one, oneOO)).size());   // uses compareTo
+    }
+
+    @Test
+    void comparatorChainsSortByTwoKeys() {
+        record Guest(String last, String first) {}
+        var guests = new ArrayList&lt;&gt;(List.of(new Guest("Lee", "Ann"), new Guest("Kim", "Bo"), new Guest("Lee", "Al")));
+        guests.sort(Comparator.comparing(Guest::last).thenComparing(Guest::first));
+        assertEquals(List.of(new Guest("Kim", "Bo"), new Guest("Lee", "Al"), new Guest("Lee", "Ann")), guests);
+    }
+}</pre>
+<div class="why"><b>Why <code>map.size()</code> is still 1:</b> the entry was never removed; it sits in the bucket chosen by the <i>old</i> hash code. No lookup with the renamed key can reach it. In a long-running service this is a silent memory leak.</div>
+
+<div class="step"><b>5</b><h3>Run everything</h3></div>
+<pre class="code" data-lang="sh">mvn test
+# Expected: Tests run: 18, Failures: 0  (7 from 1.1 + 11 from 1.2)</pre>
+<div class="done"><h4>Done when</h4><ul>
+<li>All 18 tests pass.</li>
+<li>You can explain why <code>set.contains(new BrokenPoint(1, 2))</code> is false, using the word “bucket”.</li>
+<li>You can explain why <code>HashSet</code> and <code>TreeSet</code> disagree about <code>1.0</code> and <code>1.00</code>.</li></ul></div>
+<h3>Stretch tasks</h3>
+<ul>
+<li>Fix <code>BrokenPoint</code> by adding <code>hashCode</code>, and change its test to assert <code>true</code>. Then turn it into a record and delete both methods.</li>
+<li>Write <code>Point</code> and <code>ColorPoint extends Point</code> with an <code>instanceof</code>-based <code>equals</code> in each, and write the test that shows symmetry failing. Then fix it with composition.</li>
+<li>Benchmark <code>+=</code> versus <code>StringBuilder</code> for 100,000 appends with <code>System.nanoTime()</code> (a real benchmark with JMH comes in 3.6).</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================= SELF-CHECK ======================= -->
+<div class="tab" data-tab="check" data-label="Self-check">
+<p class="intro">Answer each question out loud first, then open the model answer.</p>
+<details class="qa"><summary>Why must equal objects have equal hash codes?</summary><div><p>Hash collections use <code>hashCode</code> to choose a bucket and only call <code>equals</code> on entries in that bucket. If two equal objects have different hash codes, a lookup goes to the wrong bucket and never compares with the stored entry, so <code>contains</code> and <code>get</code> fail even though an equal key is present.</p></div></details>
+<details class="qa"><summary>Name the five rules of the equals contract.</summary><div><p>Reflexive (<code>x.equals(x)</code>), symmetric (x equals y iff y equals x), transitive (x=y and y=z ⇒ x=z), consistent (same result while the fields don't change), and <code>x.equals(null)</code> is false without throwing.</p></div></details>
+<details class="qa"><summary>What happens if you change a field of a key after putting it in a HashMap?</summary><div><p>If the field is used in <code>hashCode</code>, the hash changes, so <code>get</code> looks in a different bucket and returns null. The entry stays in its old bucket and still counts in <code>size()</code>, but is unreachable: a silent memory leak. Keys should be immutable.</p></div></details>
+<details class="qa"><summary>Why is it hard to write equals for a subclass that adds a field?</summary><div><p>With <code>instanceof</code>, a <code>Point</code> equals a <code>ColorPoint</code> but not the reverse (symmetry breaks); ignoring color in mixed comparisons breaks transitivity. With <code>getClass()</code>, a subclass that adds nothing is never equal to its parent, which violates substitutability. The clean solution is composition, or final classes and records.</p></div></details>
+<details class="qa"><summary>Comparable or Comparator: what is the difference, and what does “consistent with equals” mean?</summary><div><p>Comparable is the class's single natural order (<code>compareTo</code>); a Comparator is an external, composable order. Consistent with equals means <code>compareTo == 0</code> exactly when <code>equals</code> is true. <code>BigDecimal</code> isn't: 1.0 and 1.00 are 2 elements in a <code>HashSet</code> but 1 in a <code>TreeSet</code>, because sorted collections use <code>compareTo</code>.</p></div></details>
+<details class="qa"><summary>What are the benefits and costs of immutable objects?</summary><div><p>Benefits: thread safety without locks, safe as map keys, easy reasoning, free sharing and caching, failure atomicity. Cost: a new object per change; usually cheap with a generational GC, but for big structures changed in hot loops use a builder or a mutable working copy and freeze it.</p></div></details>
+<details class="qa"><summary>How do you make a class immutable?</summary><div><p>No mutators; make the class final; all fields private final; defensive copies of mutable inputs in the constructor and no mutable internals returned (or store unmodifiable copies such as <code>List.copyOf</code>); don't let <code>this</code> escape during construction.</p></div></details>
+<details class="qa"><summary>Is a record immutable?</summary><div><p>Shallowly. Its fields are final and there are no setters, but a mutable component like a <code>List</code> can still change through the caller's reference. Copy it in the compact constructor with <code>List.copyOf</code>. Records also can't extend classes, and they don't suit JPA entities.</p></div></details>
+<details class="qa"><summary>Why does == sometimes work for strings, and why shouldn't you rely on it?</summary><div><p>String literals are interned in the string pool, so identical literals are the same object and <code>==</code> is true. Strings created at runtime (input, files, concatenation, <code>new String</code>) are distinct objects, so <code>==</code> is false even with equal content. Always use <code>equals</code>.</p></div></details>
+<details class="qa"><summary>When should you use StringBuilder instead of +?</summary><div><p>In loops: <code>+=</code> copies the whole string each iteration, which is O(n²). A single concatenation expression is fine: since Java 9 javac compiles it to <code>invokedynamic</code> with <code>StringConcatFactory</code>, which sizes the result once. <code>StringBuffer</code> is the legacy synchronized variant and isn't needed for local builders.</p></div></details>
+</div>
+</article>

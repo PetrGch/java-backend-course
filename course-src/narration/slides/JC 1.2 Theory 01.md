@@ -1,0 +1,3 @@
+Every class you write ends up as a map key, a set element or an item in a sorted list sooner or later. When that happens, Java relies on a few methods behaving according to a contract: equals, hashCode and compareTo. If they don't, you get bugs that are very hard to see: elements that are “in” a set but can't be found, maps that lose entries, sorted sets that silently drop items.
+
+So this section has three parts. First, the contracts and the bugs you get when they disagree. Second, immutability: why objects that never change are so valuable, the rules to build one, and what records give you. Third, strings: why they are immutable, how the string pool works, and how to build strings efficiently.

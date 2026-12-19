@@ -1,0 +1,5 @@
+TreeMap is a red-black tree. That's a binary search tree that rebalances itself on every insert and delete, using rotations and node colours, so its height stays around log base two of n. Get, put and remove are all O(log n), slower than a HashMap's constant time, but iteration is always in key order.
+
+The real reason to pick a TreeMap is the NavigableMap API, which answers “nearest” questions a hash map simply can't. Say you store free slots by hour. Ceiling key of ten gives the first slot at or after ten, which is eleven. Floor key gives the last slot at or before ten, which is nine. Head map and tail map give you a range below or above a key, as live views. First entry and poll first entry give you, or remove, the smallest key. That's the toolkit for time slots, price levels in a trading order book, version ranges, leaderboards and rate-limiting windows.
+
+Remember from 1.2: TreeMap orders and deduplicates keys with compareTo or your Comparator, never with equals. And TreeSet is simply the same tree storing keys only.

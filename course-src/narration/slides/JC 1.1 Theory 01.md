@@ -1,0 +1,3 @@
+In this section we cover the language model: how your Java code turns into a running program, how arguments actually travel into methods, and how to use objects and inheritance without falling into the traps that show up both in production code and in interviews.
+
+We go in three blocks. First the platform: the JDK, the JRE and the JVM, bytecode and the JIT compiler, and pass-by-value. Then objects: the four pillars of object-oriented programming, explained by what they protect you from, how polymorphism really dispatches a call, composition versus inheritance, and interfaces versus abstract classes. Finally the details that interviewers like to probe: nested classes, static and final, access levels, and the exact order in which a class and an object get initialized.

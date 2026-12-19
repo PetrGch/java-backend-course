@@ -1,0 +1,5 @@
+Last topic: type tokens, the trick for carrying a type past erasure. A Class object, like BookingCreated dot class, is available at runtime and is typed as Class of T. So if a method takes a Class of T, it knows T at runtime, and it can use type dot cast to perform a checked cast.
+
+In the lab you'll build an event bus with this. Subscribe takes the event class and a consumer of question mark super T. Publish looks up handlers for that class and calls them with type dot cast of the event. One map holds handlers for many unrelated event types, yet every call is type-safe. Effective Java calls this a type-safe heterogeneous container.
+
+Class tokens have a limit: they can't express a parameterized type. There's no such thing as List of Booking dot class. Libraries solve this with super type tokens. When you create an anonymous subclass, like new TypeReference of List of Booking with empty braces, the class file of that anonymous subclass records its generic superclass, and reflection can read it back. That's why you write exactly this in Jackson with TypeReference and in Spring with ParameterizedTypeReference when you deserialize a list of bookings from JSON.

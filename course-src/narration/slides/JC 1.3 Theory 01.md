@@ -1,0 +1,3 @@
+When you pick a collection, you're really picking a data structure: a resizable array, a chain of linked nodes, a hash table, a balanced tree or a heap. Once you know what's inside, you know the cost of every operation, how much memory it uses, and which bugs it invites. That's exactly what interviewers probe with questions like “how does HashMap work?” or “when would you use a LinkedList?”.
+
+We'll go in three parts. Lists and queues: ArrayList, LinkedList, ArrayDeque and PriorityQueue. Maps and sets, with HashMap in full depth, plus LinkedHashMap and TreeMap. And safe use: immutable copies versus views, the sequenced collections from Java 21, why iterators fail fast, and a Big-O table to remember.

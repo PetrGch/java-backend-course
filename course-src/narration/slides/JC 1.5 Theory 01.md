@@ -1,0 +1,3 @@
+Streams let you replace “loop, check, put into a map” code with a declaration of what you want: filter the active bookings, group them by resource, sum the prices. Done well, it's shorter and easier to read. Done badly, it's slower, harder to debug, and sometimes wrong.
+
+We'll go in three parts. Lambdas: what they really are, the functional interfaces you need, variable capture and method references. Pipelines: laziness, how elements flow, short-circuiting, collectors for real reporting questions, and reduce versus collect. And judgment: when parallel streams help or hurt, how to use Optional well, and the stream gatherers added in Java 24.

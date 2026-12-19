@@ -1,0 +1,5 @@
+Now variance, the part that confuses most people. A String is an Object. So is a list of String a list of Object? No. Look why. If it were, line two would compile: we'd assign our list of names to a variable of type list of Object. Then we could add the integer 42 through that variable. Now a list that promises to hold only strings contains an integer, and the next get blows up with a ClassCastException. So the compiler rejects line two. Generic types are invariant: list of A and list of B are unrelated types, no matter how A and B are related.
+
+Arrays are different, for historical reasons. Arrays existed long before generics and are covariant: a String array is an Object array. To stay safe, the JVM checks every single store into an array at runtime. Assigning 42 into an Object array that's really a String array throws ArrayStoreException.
+
+So generics catch this mistake at compile time, arrays catch it at runtime. Mixing the two models is why generic arrays are forbidden, and it's one more reason APIs prefer lists over arrays.

@@ -1,0 +1,5 @@
+Here's the map of the collections framework. At the top is Iterable: anything you can loop over with for-each. Below it, Collection, which splits into three families. List: an ordered sequence with positions, mainly ArrayList and LinkedList. Set: no duplicates, with HashSet, LinkedHashSet and TreeSet. And Queue and Deque: elements processed from the ends, mainly ArrayDeque and PriorityQueue.
+
+Map stands on its own, because it holds key-value pairs, not single elements. Map isn't a Collection, though it offers collection views like keySet and values. Its main implementations are HashMap, LinkedHashMap, TreeMap, EnumMap for enum keys, and ConcurrentHashMap, which we cover in the concurrency chapter.
+
+The interfaces describe behaviour; the classes choose the data structure. So declare variables with the interface type, List of Booking equals new ArrayList, and you can swap the structure later without touching callers. Since Java 21 there's also a layer called sequenced collections for anything with a defined order; we'll get to it near the end.

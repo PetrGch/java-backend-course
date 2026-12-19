@@ -1,0 +1,568 @@
+<article class="sec" data-id="1.4" data-title="Generics">
+<div class="crumb"><a href="#home">Course map</a> › Chapter 1 · Modern Java Core</div>
+<h1 class="sec-title">1.4 Generics</h1>
+<div class="sec-meta"><span>Recap video 2 min</span><span>Theory video 11 min</span><span>Lab 60–80 min</span><span>Self-check 10 questions</span></div>
+<div class="goals"><h3>After this section you can explain</h3><ul>
+<li>What generics buy you, and what type erasure leaves at runtime.</li>
+<li>Why <code>List&lt;String&gt;</code> is not a <code>List&lt;Object&gt;</code>, and why arrays behave differently.</li>
+<li>When to write <code>? extends T</code> and when <code>? super T</code> (PECS), with real JDK signatures.</li>
+<li>How bounded type parameters such as <code>&lt;T extends Comparable&lt;? super T&gt;&gt;</code> work, and why the <code>super</code> is there.</li>
+<li>What raw types and heap pollution are, and how to handle unchecked warnings.</li>
+<li>How type tokens (<code>Class&lt;T&gt;</code>, <code>TypeReference</code>) carry types past erasure.</li></ul></div>
+
+<!-- ======================= RECAP ======================= -->
+<div class="tab" data-tab="recap" data-label="Recap" data-next="Theory">
+<p class="intro">A short refresh of Section 1.3, then today’s plan: what the theory covers and what you build in the lab.</p>
+<div class="deck">
+<section class="slide mint">
+<div class="hd"><p class="eb">RECALL FIRST · SECTION 1.3</p><h2>Answer these out loud before the recap</h2></div>
+<div class="col"><div class="card t"><p class="k-l">QUESTION 1</p><p style="font-size:31px;color:#0F172A">What are the five steps inside HashMap.put?</p></div><div class="card t"><p class="k-l">QUESTION 2</p><p style="font-size:31px;color:#0F172A">Why does LinkedList almost never beat ArrayList?</p></div><div class="card t"><p class="k-l">QUESTION 3</p><p style="font-size:31px;color:#0F172A">How do you build an LRU cache with the JDK?</p></div></div>
+<p class="sm">Pause the video and answer each one in a sentence or two. Then compare with the next slides.</p>
+<aside class="say"><p>Before we recap Section 1.3, try to answer three questions out loud. Pulling an answer out of your memory, even a rough one, is what makes it stick. Pause the video whenever you need a moment.</p><p>One: What are the five steps inside HashMap put?</p> <p>Two: Why does LinkedList almost never beat ArrayList?</p> <p>Three: How do you build an LRU cache with the JDK?</p><p>Got your answers? Now compare them with the recap.</p></aside>
+</section>
+
+
+<section class="slide mint">
+<div class="hd"><p class="eb">RECAP OF 1.3</p><h2>Picking the right structure</h2></div>
+<div class="g3">
+<div class="card t"><h3>Lists</h3><p><code>ArrayList</code> by default: O(1) access, cache-friendly, amortized O(1) add. <code>LinkedList</code> rarely wins; <code>ArrayDeque</code> for queues and stacks.</p></div>
+<div class="card t"><h3>HashMap</h3><p>Spread hash → <code>(n-1) &amp; h</code> → chain with hash, then <code>equals</code> → tree past 8 → double at 0.75 load. No order, not thread-safe.</p></div>
+<div class="card t"><h3>Ordered maps</h3><p><code>LinkedHashMap</code>: insertion or access order, LRU via <code>removeEldestEntry</code>. <code>TreeMap</code>: sorted, floor/ceiling in O(log n).</p></div>
+</div>
+<div class="g2">
+<div class="card am"><p class="k-l am">COPIES VS VIEWS</p><p><code>List.copyOf</code> is a snapshot; <code>unmodifiableList</code> is a read-only view that follows its source.</p></div>
+<div class="card am"><p class="k-l am">FAIL-FAST</p><p>Iterators check <code>modCount</code>; remove with <code>removeIf</code> or <code>Iterator.remove</code>.</p></div>
+</div>
+<aside class="say"><p>Quick recap of 1.3. For lists, ArrayList is the default: constant-time access, cache-friendly, amortized constant add. LinkedList rarely wins, and for queues and stacks you use ArrayDeque.</p><p>HashMap put: spread the hash, pick the bucket with n minus one AND hash, walk the chain comparing hash then equals, turn long chains into trees after eight, and double the table at a 0.75 load. No iteration order, and not thread-safe.</p><p>LinkedHashMap adds insertion or access order, and an LRU cache through removeEldestEntry. TreeMap gives sorted keys and floor and ceiling queries in O(log n).</p><p>Remember that List dot copyOf is a snapshot while unmodifiableList is a view, and that iterators fail fast through modCount, so you remove with removeIf or the iterator's own remove.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">RECAP OF 1.3</p><h2>Your HashMap, and today's link</h2></div>
+<div class="row">
+<div class="col"><p class="body">In the lab you built <code>SimpleHashMap&lt;K, V&gt;</code>: buckets, chains, resizing, and a constant <code>hashCode</code> that turned 1,000 entries into one chain.</p>
+<p class="body">Look at its first line again: <code>new Node[DEFAULT_CAPACITY]</code> with a cast and <code>@SuppressWarnings("unchecked")</code>. You couldn't write <code>new Node&lt;K, V&gt;[16]</code>.</p></div>
+<div class="col"><div class="card t"><p class="k-l">CARRY FORWARD</p><p>That restriction comes from <b>type erasure</b>, today's first topic: at runtime there is no <code>K</code> or <code>V</code>, so Java can't create an array that would check them.</p></div>
+<div class="card"><p class="k-l">YOUR LAB OUTPUT</p><p><code>course.s1_3</code>: <code>SimpleHashMap</code>, <code>LruCache</code> and behaviour tests. 30 tests in total.</p></div></div>
+</div>
+<aside class="say"><p>In the 1.3 lab you built your own HashMap with buckets, chains and resizing, and watched a constant hashCode turn a thousand entries into a single chain.</p><p>Look at one line in it again. To create the table, we wrote new Node of default capacity, with a cast and an unchecked warning suppression. We couldn't simply write new Node of K comma V, array of sixteen. That restriction comes from type erasure, which is today's first topic: at runtime there is no K and no V, so Java can't create an array that would check them. If your lab is done, you have 30 passing tests.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">TODAY · SECTION 1.4</p><h2>Today's plan: Generics</h2></div>
+<div class="g3">
+<div class="card t"><p class="k-l">THEORY VIDEO · 11 MIN</p><ul><li>Erasure: what is left at runtime</li><li>Invariance, and why arrays differ</li><li>PECS with real JDK signatures</li><li>Bounds, raw types, type tokens</li></ul></div>
+<div class="card am"><p class="k-l">LAB · 60–80 MIN</p><ul><li>PECS utilities</li><li><code>Result</code>: errors as values</li><li>A type-safe event bus</li><li>Done: 38 tests pass</li></ul></div>
+<div class="card vi"><p class="k-l">SELF-CHECK · ~20 MIN</p><ul><li>10 interview questions</li><li>Answer out loud first</li><li>Then open the model answer</li><li>Misses go on your gaps list</li></ul></div>
+</div>
+<p class="call">Order: <b>theory video → lab → self-check</b>. About 1 h 31 min to 1 h 56 min in total.</p>
+<aside class="say"><p>Here's today's plan. The theory video, about eleven minutes, covers what type erasure leaves at runtime, why a list of String is not a list of Object, when to write extends and when super, the PECS rule, with real JDK signatures, and then bounded types, raw types and type tokens. In the lab you write PECS utilities, a Result type that treats errors as values, and a type-safe event bus. You're done when all thirty-eight tests pass and you can explain PECS without looking. Then the ten self-check questions.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= THEORY ======================= -->
+<div class="tab" data-tab="theory" data-label="Theory" data-next="Lab">
+<p class="intro">Play the video lecture. The slide under it follows the voice, so you can read along or pause on a slide. The folded transcript has everything the teacher says.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SECTION 1.4 · MODERN JAVA CORE</p><h1>Generics</h1></div>
+<p class="lead" style="max-width:1450px">Generics let the compiler check types that used to be checked only at runtime, by casts. This section explains what the compiler checks, what disappears at runtime, and how wildcards and bounds make APIs both safe and flexible.</p>
+<div class="g3" style="margin-top:16px">
+<div class="card t"><h3>The model</h3><p>Why generics, type erasure and its consequences.</p></div>
+<div class="card t"><h3>Variance</h3><p>Invariance, arrays, <code>? extends</code>, <code>? super</code>, PECS, bounds.</p></div>
+<div class="card t"><h3>In practice</h3><p>Generic methods, raw types, heap pollution, type tokens.</p></div>
+</div>
+<aside class="say"><p>Generics let the compiler check types that, before Java 5, were only checked at runtime through casts. That sounds simple, but generics are one of the areas where senior interviews go deep: what exactly the compiler checks, what disappears at runtime, and how to design an API that is both safe and flexible.</p><p>We'll go in three parts. The model: why generics exist, what type erasure is, and what it forbids. Variance: why a list of strings isn't a list of objects, why arrays behave differently, and how wildcards and bounds fix the inflexibility, with the PECS rule. And in practice: generic methods and type inference, raw types and heap pollution, and type tokens, the trick that libraries like Jackson and Spring use to carry types past erasure.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE MODEL</p><h2>Why generics: move type errors to compile time</h2></div>
+<div class="row">
+<div class="col">
+<p class="k-l rd">BEFORE JAVA 5</p>
+<pre class="code xs">
+List bookings = new ArrayList();
+bookings.add(new Booking(...));
+bookings.add("oops");            // compiles
+
+Booking b = (Booking) bookings.get(1);
+// ClassCastException — at runtime, maybe
+// in production, far from the real bug
+</pre>
+</div>
+<div class="col">
+<p class="k-l">WITH GENERICS</p>
+<pre class="code xs">
+List&lt;Booking&gt; bookings = new ArrayList&lt;&gt;();
+bookings.add(new Booking(...));
+bookings.add("oops");            // compile error
+
+Booking b = bookings.get(1);     // no cast needed
+</pre>
+</div>
+</div>
+<div class="g3">
+<div class="card t"><p class="k-l">SAFETY</p><p>Wrong types are rejected where they're written, not where they're read.</p></div>
+<div class="card t"><p class="k-l">CLARITY</p><p>The signature documents intent: <code>Map&lt;BookingId, Booking&gt;</code> says what goes in.</p></div>
+<div class="card t"><p class="k-l">REUSE</p><p>One <code>SimpleHashMap&lt;K, V&gt;</code> works for any key and value types.</p></div>
+</div>
+<aside class="say"><p>Why do generics exist? Look at the code before Java 5. A list held plain Objects. You could add a Booking and then, by mistake, a String, and it compiled fine. The error appeared only when someone read the element and cast it to Booking: a ClassCastException at runtime, possibly in production, and far from the line that actually caused it.</p><p>With generics, you declare a list of Booking. Adding a String is now a compile error on the exact line that's wrong, and reading needs no cast.</p><p>So generics give you three things. Safety: wrong types are rejected where they're written, not where they're read. Clarity: a signature like a Map from BookingId to Booking documents exactly what goes in. And reuse: one SimpleHashMap of K and V, like the one you wrote yesterday, works for any key and value types.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE MODEL</p><h2>Type erasure: generics exist only for the compiler</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">The compiler checks your generic types, then <b>erases</b> them: <code>T</code> becomes its bound (<code>Object</code> if none), and casts are inserted where values come out. The bytecode is the same as pre-Java-5 code, which kept old libraries working.</p>
+<pre class="code xs">
+// you write                  // bytecode is roughly
+List&lt;String&gt; l = ...;          List l = ...;
+String s = l.get(0);           String s = (String) l.get(0);
+
+new ArrayList&lt;String&gt;().getClass()
+    == new ArrayList&lt;Integer&gt;().getClass()  // true
+</pre>
+</div>
+<table style="align-self:flex-start;font-size:25px">
+<tr><th>Not allowed</th><th>Why · workaround</th></tr>
+<tr><td><code>new T()</code></td><td>No <code>T</code> at runtime · pass a <code>Supplier&lt;T&gt;</code></td></tr>
+<tr><td><code>new T[n]</code>, <code>new List&lt;String&gt;[n]</code></td><td>Arrays check types at runtime · use a <code>List</code>, or cast an <code>Object[]</code></td></tr>
+<tr><td><code>x instanceof List&lt;String&gt;</code></td><td>Only <code>List&lt;?&gt;</code> can be checked</td></tr>
+<tr><td>Overload <code>m(List&lt;String&gt;)</code> and <code>m(List&lt;Integer&gt;)</code></td><td>Same erased signature · different names</td></tr>
+<tr><td><code>static T field</code></td><td>One static per class, shared by all <code>T</code></td></tr>
+</table>
+</div>
+<aside class="say"><p>Here's the key fact about Java generics: they exist only for the compiler. The compiler checks your generic types, then erases them. A type parameter T becomes its bound, which is Object if you didn't declare one, and the compiler inserts casts wherever values come out. So a list of String compiles to a plain List, and get becomes get plus a cast to String. The bytecode looks just like code written before Java 5, which was the whole point: old libraries kept working with new code.</p><p>One consequence: an ArrayList of String and an ArrayList of Integer are the same class at runtime.</p><p>And here's what erasure forbids, with the workarounds. You can't write new T, because there's no T at runtime; pass a Supplier of T instead. You can't create an array of T or an array of a generic type, because arrays check their element type at runtime and would need the real type; use a List, or cast an Object array as we did in SimpleHashMap. You can't use instanceof with a concrete type argument; only list of question mark can be checked. You can't overload two methods that differ only in type arguments, because after erasure they have the same signature. And a static field can't use T, because there's only one static per class, shared by every parameterization.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">VARIANCE</p><h2>Generics are invariant, arrays are covariant</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">A <code>String</code> is an <code>Object</code>, but a <code>List&lt;String&gt;</code> is <b>not</b> a <code>List&lt;Object&gt;</code>. If it were, you could do this:</p>
+<pre class="code xs">
+List&lt;String&gt; names = new ArrayList&lt;&gt;();
+List&lt;Object&gt; objs = names;   // imagine this compiled
+objs.add(42);                 // an Integer in a List&lt;String&gt;
+String s = names.get(0);      // ClassCastException
+</pre>
+<p class="body">So the compiler rejects line 2. Generic types are <b>invariant</b>: <code>List&lt;A&gt;</code> and <code>List&lt;B&gt;</code> are unrelated, whatever A and B are.</p>
+</div>
+<div class="col">
+<div class="card am"><p class="k-l am">ARRAYS: COVARIANT, CHECKED AT RUNTIME</p><p>Arrays predate generics and allow it: <code>String[]</code> <i>is</i> an <code>Object[]</code>. The JVM checks every store instead.</p>
+<pre class="code xs">
+Object[] objs = new String[1];  // compiles
+objs[0] = 42;                   // ArrayStoreException
+</pre></div>
+<div class="call">Generics catch the mistake at compile time; arrays at runtime. That's why mixing them (generic arrays) is forbidden, and why <b>lists are preferred over arrays</b> in APIs.</div>
+</div>
+</div>
+<aside class="say"><p>Now variance, the part that confuses most people. A String is an Object. So is a list of String a list of Object? No. Look why. If it were, line two would compile: we'd assign our list of names to a variable of type list of Object. Then we could add the integer 42 through that variable. Now a list that promises to hold only strings contains an integer, and the next get blows up with a ClassCastException. So the compiler rejects line two. Generic types are invariant: list of A and list of B are unrelated types, no matter how A and B are related.</p><p>Arrays are different, for historical reasons. Arrays existed long before generics and are covariant: a String array is an Object array. To stay safe, the JVM checks every single store into an array at runtime. Assigning 42 into an Object array that's really a String array throws ArrayStoreException.</p><p>So generics catch this mistake at compile time, arrays catch it at runtime. Mixing the two models is why generic arrays are forbidden, and it's one more reason APIs prefer lists over arrays.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">VARIANCE</p><h2>Wildcards and PECS: Producer Extends, Consumer Super</h2></div>
+<div class="row">
+<div class="card t"><h3><code>? extends T</code> · a producer</h3><p>“A list of <b>some</b> subtype of T.” You can <b>read</b> elements as T. You can't add (except <code>null</code>), because the compiler doesn't know which subtype the list really holds.</p><pre class="code xs">
+double sum(List&lt;? extends Number&gt; xs)
+// accepts List&lt;Integer&gt;, List&lt;BigDecimal&gt;
+</pre></div>
+<div class="card am"><h3><code>? super T</code> · a consumer</h3><p>“A list of T or <b>some</b> supertype.” You can <b>add</b> T values safely. Reading only gives you <code>Object</code>.</p><pre class="code xs">
+void fill(List&lt;? super Integer&gt; out)
+// accepts List&lt;Integer&gt;, List&lt;Number&gt;, List&lt;Object&gt;
+</pre></div>
+</div>
+<pre class="code xs">
+// java.util.Collections — read from src (producer), write to dest (consumer)
+public static &lt;T&gt; void copy(List&lt;? super T&gt; dest, List&lt;? extends T&gt; src)
+</pre>
+<p class="sm">Wildcards belong in <b>parameters</b> of public APIs. Don't return wildcard types: callers would have to deal with them. Plain <code>&lt;?&gt;</code> means “any type, and I only use Object methods”.</p>
+<aside class="say"><p>Invariance is safe, but too strict. A method that sums a list of Number should also accept a list of Integer. Wildcards solve that.</p><p>Question mark extends T means: a list of some subtype of T, I don't know which. You can read elements and treat them as T, because whatever the real type is, it's a T. But you can't add anything except null, because the compiler doesn't know whether the list really holds Integers or BigDecimals. So extends is for producers, things you read from. The sum method takes a list of question mark extends Number and accepts lists of Integer, BigDecimal, anything numeric.</p><p>Question mark super T means: a list of T or some supertype of T. Now adding a T is always safe, because the list can hold T. But reading gives you only Object. So super is for consumers, things you write into. A fill method with a list of question mark super Integer accepts lists of Integer, Number and Object.</p><p>Joshua Bloch's mnemonic is PECS: producer extends, consumer super. The JDK's Collections dot copy is the textbook example: the source is a producer of T, so extends; the destination is a consumer of T, so super.</p><p>Two practical rules. Put wildcards in method parameters of public APIs, where they make callers' lives easier. Don't return wildcard types, because then every caller has to deal with them. And a plain question mark means any type, where you only use Object's methods.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">VARIANCE</p><h2>Bounded type parameters</h2></div>
+<div class="row">
+<div class="col wide">
+<pre class="code xs">
+// T must be comparable to itself or to a supertype
+public static &lt;T extends Comparable&lt;? super T&gt;&gt;
+        T max(Collection&lt;? extends T&gt; items)
+
+// two bounds: a class first, then interfaces
+&lt;T extends Number &amp; Comparable&lt;T&gt;&gt; T clamp(T v, T lo, T hi)
+
+// recursive bound: every enum is an Enum of itself
+abstract class Enum&lt;E extends Enum&lt;E&gt;&gt; implements Comparable&lt;E&gt;
+</pre>
+<p class="body"><code>&lt;T extends X&gt;</code> restricts which types can be used, and in exchange lets the method call X's methods on a <code>T</code>, such as <code>compareTo</code>.</p>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">WHY “? super T” IN max</p><p><code>LocalDate</code> implements <code>Comparable&lt;ChronoLocalDate&gt;</code>, not <code>Comparable&lt;LocalDate&gt;</code>: its <code>compareTo</code> is inherited from a supertype.</p><p>With <code>T extends Comparable&lt;T&gt;</code>, <code>max(listOfDates)</code> doesn't compile. With <code>? super T</code> it does. The lab proves it.</p></div>
+<div class="card"><p class="k-l">TYPE PARAMETER OR WILDCARD?</p><p>If a type appears <b>once</b> in the signature, a wildcard is enough. If it links two places (input and output, or two parameters), use a named type parameter.</p></div>
+</div>
+</div>
+<aside class="say"><p>Type parameters can have bounds. T extends X restricts which types callers can use, and in exchange, inside the method, you can call X's methods on a T. If T extends Comparable, you can call compareTo.</p><p>The most famous signature is the JDK's max: T extends Comparable of question mark super T. Why the super? Take LocalDate. Its compareTo isn't declared on LocalDate itself; LocalDate implements Comparable of ChronoLocalDate, a supertype. With the naive bound, T extends Comparable of T, calling max on a list of LocalDates doesn't compile, because LocalDate isn't Comparable of LocalDate. With question mark super T it compiles, because comparing to a supertype is good enough. The lab proves this with a test.</p><p>You can also have multiple bounds, a class first and then interfaces, joined with an ampersand. And recursive bounds, like the JDK's Enum of E extends Enum of E, which lets every enum be comparable only to its own type.</p><p>A practical rule for API design: if a type appears only once in the signature, a wildcard is enough. If it links two places, like the input and the output, or two parameters that must match, use a named type parameter.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">IN PRACTICE</p><h2>Generic methods and type inference</h2></div>
+<div class="row">
+<pre class="code xs wide">
+// &lt;T&gt; before the return type: the method's own type parameter
+static &lt;T&gt; List&lt;T&gt; repeat(T item, int n) { ... }
+
+List&lt;String&gt; a = repeat("x", 3);   // T from the argument
+Map&lt;BookingId, List&lt;Booking&gt;&gt; byId =
+        new HashMap&lt;&gt;();                 // diamond
+List&lt;Booking&gt; none =
+        Collections.emptyList();         // from the target
+var list = new ArrayList&lt;Booking&gt;(); // var: type on the right
+
+// explicit type witness when inference can't decide
+process(Collections.&lt;Booking&gt;emptyList());
+</pre>
+<div class="col">
+<div class="card t"><p class="k-l">WHERE INFERENCE LOOKS</p><p>The <b>arguments</b>, then the <b>target type</b>: the variable, the return type or the parameter that receives the result. Lambdas are typed the same way.</p></div>
+<div class="card am"><p class="k-l am">WATCH OUT</p><p><code>var list = new ArrayList&lt;&gt;();</code> infers <code>ArrayList&lt;Object&gt;</code>. With <code>var</code>, put the type argument on the right.</p></div>
+</div>
+</div>
+<aside class="say"><p>A generic method declares its own type parameter, in angle brackets before the return type, like this repeat method. You rarely have to write the type argument when calling it, because the compiler infers it.</p><p>Inference looks at two places. First the arguments: repeat of “x” infers T as String. Then the target type: the variable, return type or parameter that receives the result. That's how Collections dot emptyList knows to return a list of Booking when assigned to one, and how the diamond operator works on new HashMap. Lambdas get their types the same way, from the target.</p><p>Sometimes inference can't decide, for example when the result is passed into an overloaded method. Then you give an explicit type witness: Collections dot, angle brackets Booking, emptyList.</p><p>One trap with var. If you write var list equals new ArrayList with a diamond, there's no target type to infer from, so you get an ArrayList of Object. With var, always put the type argument on the right-hand side.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">IN PRACTICE</p><h2>Raw types and heap pollution</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+List&lt;String&gt; names = new ArrayList&lt;&gt;();
+List raw = names;       // raw type: checks switched off
+raw.add(42);            // warning only
+String s = names.get(0); // ClassCastException, here
+</pre>
+<p class="body">A <b>raw type</b> is a generic type used without type arguments. It exists only for pre-Java-5 code. It silently disables checks, so the failure appears far from the cause.</p>
+<p class="body"><b>Heap pollution</b> means a variable of a generic type refers to an object that isn't of that type, like <code>names</code> above holding an <code>Integer</code>.</p>
+</div>
+<div class="col">
+<div class="card am"><p class="k-l am">GENERIC VARARGS</p><p><code>static &lt;T&gt; List&lt;T&gt; listOf(T... items)</code> creates a <code>T[]</code> behind the scenes, so the compiler warns. If the method only reads the array and never exposes it, mark it <code>@SafeVarargs</code> (as <code>List.of</code> is).</p></div>
+<div class="card t"><p class="k-l">UNCHECKED WARNINGS</p><p>Treat each one as a possible <code>ClassCastException</code>. Prove the cast is safe, then suppress it on the <b>smallest</b> scope, a single variable, with a comment explaining why.</p></div>
+</div>
+</div>
+<aside class="say"><p>Two terms interviewers use: raw types and heap pollution.</p><p>A raw type is a generic type used without type arguments: just List. It exists only so pre-Java-5 code still compiles. Look at the example. We assign our list of names to a raw List variable. Adding 42 through it produces only a warning. Then reading from names fails with a ClassCastException, far from the line that caused it, which is exactly the problem generics were invented to fix.</p><p>The state we've created is called heap pollution: a variable of a generic type, list of String, refers to an object that holds something else.</p><p>A legitimate source of this warning is generic varargs. A method that takes T dot dot dot items creates an array of T behind the scenes, and generic arrays are unsafe, so the compiler warns at every call. If your method only reads the array and never stores it or exposes it, mark it with SafeVarargs. List dot of is annotated exactly that way.</p><p>The senior habit for unchecked warnings: treat every one as a possible ClassCastException. Prove that the cast is safe, then suppress it on the smallest possible scope, a single local variable, with a comment explaining why it's safe. Never suppress a whole class.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">IN PRACTICE</p><h2>Type tokens: carrying types past erasure</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">A <code>Class&lt;T&gt;</code> object is a <b>type token</b>: it carries <code>T</code> at runtime. Use it to check and cast safely.</p>
+<pre class="code xs" style="font-size:20px">
+&lt;T&gt; void subscribe(Class&lt;T&gt; type, Consumer&lt;? super T&gt; h)
+&lt;T&gt; void publish(Class&lt;T&gt; type, T event) {
+    ... handler.accept(type.cast(event));  // checked cast
+}
+bus.subscribe(BookingCreated.class, e -&gt; notify(e.id()));
+</pre>
+<p class="sm">One map holds handlers for many types: a <b>type-safe heterogeneous container</b> (Effective Java, Item 33). You'll build it in the lab.</p>
+</div>
+<div class="col">
+<div class="card am"><p class="k-l am">LIMIT</p><p><code>Class</code> can't express <code>List&lt;Booking&gt;</code>: there is no <code>List&lt;Booking&gt;.class</code>.</p></div>
+<div class="card t"><p class="k-l">SUPER TYPE TOKENS</p><p>An anonymous subclass keeps its generic superclass in the class file, readable by reflection. Libraries use it:</p>
+<pre class="code xs">
+// Jackson
+new TypeReference&lt;List&lt;Booking&gt;&gt;() {}
+// Spring
+new ParameterizedTypeReference&lt;List&lt;Booking&gt;&gt;() {}
+</pre></div>
+</div>
+</div>
+<aside class="say"><p>Last topic: type tokens, the trick for carrying a type past erasure. A Class object, like BookingCreated dot class, is available at runtime and is typed as Class of T. So if a method takes a Class of T, it knows T at runtime, and it can use type dot cast to perform a checked cast.</p><p>In the lab you'll build an event bus with this. Subscribe takes the event class and a consumer of question mark super T. Publish looks up handlers for that class and calls them with type dot cast of the event. One map holds handlers for many unrelated event types, yet every call is type-safe. Effective Java calls this a type-safe heterogeneous container.</p><p>Class tokens have a limit: they can't express a parameterized type. There's no such thing as List of Booking dot class. Libraries solve this with super type tokens. When you create an anonymous subclass, like new TypeReference of List of Booking with empty braces, the class file of that anonymous subclass records its generic superclass, and reflection can read it back. That's why you write exactly this in Jackson with TypeReference and in Spring with ParameterizedTypeReference when you deserialize a list of bookings from JSON.</p></aside>
+</section>
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SUMMARY</p><h2>What to say in an interview</h2></div>
+<div class="g2">
+<div class="card"><p>Generics move type errors to compile time. They're erased: <code>T</code> becomes its bound and casts are inserted, so there's one class at runtime.</p></div>
+<div class="card"><p>Erasure forbids <code>new T()</code>, generic arrays, <code>instanceof List&lt;String&gt;</code> and overloads that differ only in type arguments.</p></div>
+<div class="card"><p>Generics are invariant; arrays are covariant and checked at runtime (<code>ArrayStoreException</code>).</p></div>
+<div class="card"><p>PECS: read from <code>? extends T</code>, write into <code>? super T</code>, as in <code>Collections.copy</code>. Wildcards in parameters, not return types.</p></div>
+<div class="card"><p><code>&lt;T extends Comparable&lt;? super T&gt;&gt;</code> accepts types like <code>LocalDate</code> that compare through a supertype.</p></div>
+<div class="card"><p>Avoid raw types; suppress unchecked warnings only after proof, on the smallest scope. Type tokens carry types past erasure.</p></div>
+</div>
+<aside class="say"><p>Here's what to say in an interview. Generics move type errors from runtime to compile time. They're implemented by erasure: T becomes its bound, casts are inserted, and there's only one class at runtime. That's why you can't write new T, create generic arrays, use instanceof with a type argument, or overload on type arguments alone.</p><p>Generics are invariant, while arrays are covariant and checked at runtime with ArrayStoreException.</p><p>PECS: read from question mark extends T, write into question mark super T, as in Collections dot copy. Put wildcards in parameters, not in return types. And the bound T extends Comparable of question mark super T accepts types like LocalDate that compare through a supertype.</p><p>Finally, avoid raw types, suppress unchecked warnings only after proving the cast safe and on the smallest scope, and use type tokens to carry types past erasure. Now open the lab: you'll write PECS utilities, a Result type and a type-safe event bus.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= LAB ======================= -->
+<div class="tab" data-tab="lab" data-label="Lab" data-next="Self-check">
+<div class="prose">
+<h3>Lab 1.4 — PECS utilities, a Result type and a type-safe event bus</h3>
+<p>You will write small generic APIs where every wildcard and bound has a reason, prove erasure and variance with tests, and build two types you'll reuse later: <code>Result&lt;T, E&gt;</code> for errors without exceptions (Chapter 1.7) and a typed event bus (Chapter 12 builds the real one on Kafka). Package: <code>course.s1_4</code>. Time: 60–80 minutes.</p>
+<table><tr><th>You will build</th><th>It proves</th></tr>
+<tr><td><code>Generics.copy</code>, <code>max</code>, <code>sum</code></td><td>PECS and bounded types make APIs accept more callers safely.</td></tr>
+<tr><td>Variance and erasure tests</td><td>Arrays fail at runtime, raw types fail far away, one class at runtime.</td></tr>
+<tr><td><code>Result&lt;T, E&gt;</code>, <code>TypedEventBus</code></td><td>Generic functional APIs and type tokens.</td></tr></table>
+
+<div class="step"><b>1</b><h3>PECS utilities</h3></div>
+<p>Write the three methods yourself from their signatures first. Ask for each parameter: does the method read from it (producer → <code>extends</code>) or write into it (consumer → <code>super</code>)?</p>
+<pre class="code" data-file="src/main/java/course/s1_4/Generics.java">package course.s1_4;
+
+import java.util.Collection;
+import java.util.Iterator;
+import java.util.List;
+import java.util.NoSuchElementException;
+
+/** Small generic utilities that show bounded types and PECS. */
+public final class Generics {
+    private Generics() {}
+
+    /** Producer extends, consumer super: copy Integers into a List&lt;Number&gt; or List&lt;Object&gt;. */
+    public static &lt;T&gt; void copy(List&lt;? super T&gt; dst, List&lt;? extends T&gt; src) {
+        for (T item : src) dst.add(item);
+    }
+
+    /**
+     * T must be comparable to itself or to a supertype: works for LocalDate,
+     * whose compareTo is declared in ChronoLocalDate (a supertype).
+     */
+    public static &lt;T extends Comparable&lt;? super T&gt;&gt; T max(Collection&lt;? extends T&gt; items) {
+        Iterator&lt;? extends T&gt; it = items.iterator();
+        if (!it.hasNext()) throw new NoSuchElementException("empty");
+        T best = it.next();
+        while (it.hasNext()) {
+            T next = it.next();
+            if (next.compareTo(best) &gt; 0) best = next;
+        }
+        return best;
+    }
+
+    /** A read-only view of any list of numbers: List&lt;Integer&gt;, List&lt;BigDecimal&gt;… */
+    public static double sum(List&lt;? extends Number&gt; numbers) {
+        double total = 0;
+        for (Number n : numbers) total += n.doubleValue();
+        return total;
+    }
+}</pre>
+<div class="why"><b>Experiment:</b> change <code>max</code>'s bound to <code>&lt;T extends Comparable&lt;T&gt;&gt;</code> and compile the test. The <code>LocalDate</code> call stops compiling with “inference variable T has incompatible bounds”. That error message is the reason <code>? super T</code> exists. Change it back.</div>
+
+<div class="step"><b>2</b><h3>Prove variance and erasure</h3></div>
+<pre class="code" data-file="src/test/java/course/s1_4/GenericsTest.java">package course.s1_4;
+
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class GenericsTest {
+
+    @Test
+    void pecsCopyAcceptsWiderDestinations() {
+        List&lt;Integer&gt; ints = List.of(1, 2);
+        List&lt;Number&gt; numbers = new ArrayList&lt;&gt;();
+        List&lt;Object&gt; objects = new ArrayList&lt;&gt;();
+        Generics.copy(numbers, ints);      // T = Integer, dst is List&lt;? super Integer&gt;
+        Generics.copy(objects, ints);
+        assertEquals(List.of(1, 2), numbers);
+        assertEquals(List.of(1, 2), objects);
+    }
+
+    @Test
+    void maxWorksThroughASupertypeComparable() {
+        // LocalDate implements Comparable&lt;ChronoLocalDate&gt;, not Comparable&lt;LocalDate&gt;.
+        // Without "? super T" this call would not compile.
+        LocalDate d = Generics.max(List.of(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 19)));
+        assertEquals(LocalDate.of(2026, 12, 19), d);
+    }
+
+    @Test
+    void sumReadsAnyNumberList() {
+        assertEquals(6.0, Generics.sum(List.of(1, 2, 3)), 0.0001);
+        assertEquals(1.5, Generics.sum(List.of(new BigDecimal("1.25"), new BigDecimal("0.25"))), 0.0001);
+    }
+
+    @Test
+    void arraysAreCovariantAndFailAtRuntime() {
+        Object[] objects = new String[1];          // compiles: String[] is an Object[]
+        assertThrows(ArrayStoreException.class, () -&gt; objects[0] = 42);
+        // The generic version, List&lt;Object&gt; objs = new ArrayList&lt;String&gt;(), does not compile at all.
+    }
+
+    @Test
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    void rawTypesMoveTheFailureFarAway() {
+        List&lt;String&gt; names = new ArrayList&lt;&gt;();
+        List raw = names;                          // raw type: generic checks switched off
+        raw.add(42);                               // no error here...
+        assertThrows(ClassCastException.class, () -&gt; {
+            String first = names.get(0);           // ...the cast the compiler inserted fails here
+        });
+    }
+
+    @Test
+    void erasureMeansOneClassAtRuntime() {
+        assertSame(new ArrayList&lt;String&gt;().getClass(), new ArrayList&lt;Integer&gt;().getClass());
+    }
+}</pre>
+<div class="why"><b>Why the raw-type test matters:</b> the bad <code>add(42)</code> succeeds, and the failure happens at <code>names.get(0)</code>, where the compiler inserted a hidden cast to <code>String</code>. In a real system those two lines can be in different services' code paths, hours apart.</div>
+
+<div class="step"><b>3</b><h3>Result: errors as values</h3></div>
+<p><code>Result</code> holds either an <code>Ok</code> value or an <code>Err</code>. Each operation returns a new <code>Result</code>, so validation steps chain without try/catch.</p>
+<pre class="code" data-file="src/main/java/course/s1_4/Result.java">package course.s1_4;
+
+import java.util.Objects;
+import java.util.function.Function;
+
+/**
+ * Either a success value of type T or an error of type E.
+ * (In 1.6 this becomes a sealed interface; for now two records implement it.)
+ */
+public interface Result&lt;T, E&gt; {
+
+    record Ok&lt;T, E&gt;(T value) implements Result&lt;T, E&gt; {}
+    record Err&lt;T, E&gt;(E error) implements Result&lt;T, E&gt; {}
+
+    static &lt;T, E&gt; Result&lt;T, E&gt; ok(T value)  { return new Ok&lt;&gt;(Objects.requireNonNull(value)); }
+    static &lt;T, E&gt; Result&lt;T, E&gt; err(E error) { return new Err&lt;&gt;(Objects.requireNonNull(error)); }
+
+    /** PECS: the function CONSUMES a T (? super T) and PRODUCES a U (? extends U). */
+    default &lt;U&gt; Result&lt;U, E&gt; map(Function&lt;? super T, ? extends U&gt; f) {
+        if (this instanceof Ok&lt;T, E&gt; ok) return ok(f.apply(ok.value()));
+        return err(((Err&lt;T, E&gt;) this).error());
+    }
+
+    default &lt;U&gt; Result&lt;U, E&gt; flatMap(Function&lt;? super T, ? extends Result&lt;? extends U, E&gt;&gt; f) {
+        if (this instanceof Ok&lt;T, E&gt; ok) {
+            Result&lt;? extends U, E&gt; next = f.apply(ok.value());
+            if (next instanceof Ok&lt;? extends U, E&gt; n) return ok(n.value());
+            return err(((Err&lt;? extends U, E&gt;) next).error());
+        }
+        return err(((Err&lt;T, E&gt;) this).error());
+    }
+
+    default T orElse(T fallback) {
+        return this instanceof Ok&lt;T, E&gt; ok ? ok.value() : fallback;
+    }
+
+    default boolean isOk() { return this instanceof Ok; }
+}</pre>
+<div class="why"><b>Why <code>Function&lt;? super T, ? extends U&gt;</code>:</b> the function consumes a <code>T</code> (so a function that accepts any <code>Object</code> works) and produces a <code>U</code> (so a function returning a subtype of <code>U</code> works). This is the exact signature of <code>Stream.map</code> and <code>Optional.map</code>.</div>
+
+<div class="step"><b>4</b><h3>Type-safe event bus with type tokens</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_4/TypedEventBus.java">package course.s1_4;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+
+/**
+ * A type-safe heterogeneous container: one map holds handlers for many event
+ * types. The Class&lt;T&gt; object is a "type token" that carries T at runtime,
+ * which erasure would otherwise remove.
+ */
+public class TypedEventBus {
+
+    private final Map&lt;Class&lt;?&gt;, List&lt;Consumer&lt;?&gt;&gt;&gt; handlers = new HashMap&lt;&gt;();
+
+    /** Consumer&lt;? super T&gt;: a handler for a supertype (e.g. Object) may also listen. */
+    public &lt;T&gt; void subscribe(Class&lt;T&gt; type, Consumer&lt;? super T&gt; handler) {
+        handlers.computeIfAbsent(type, k -&gt; new ArrayList&lt;&gt;()).add(handler);
+    }
+
+    /** Delivers to handlers registered for the event's exact class. Returns how many ran. */
+    public &lt;T&gt; int publish(Class&lt;T&gt; type, T event) {
+        List&lt;Consumer&lt;?&gt;&gt; list = handlers.getOrDefault(type, List.of());
+        for (Consumer&lt;?&gt; raw : list) {
+            @SuppressWarnings("unchecked")   // safe: subscribe() only stores Consumer&lt;? super T&gt; under Class&lt;T&gt;
+            Consumer&lt;? super T&gt; handler = (Consumer&lt;? super T&gt;) raw;
+            handler.accept(type.cast(event));   // checked cast at runtime via the token
+        }
+        return list.size();
+    }
+}</pre>
+<div class="why"><b>Why the one <code>@SuppressWarnings</code> is acceptable:</b> the map's value type has to be <code>Consumer&lt;?&gt;</code> because each key has a different <code>T</code>. The invariant “under key <code>Class&lt;T&gt;</code> we only store <code>Consumer&lt;? super T&gt;</code>” is enforced by <code>subscribe</code>, which is the only writer. The suppression is on one local variable with a comment, as the theory recommends.</div>
+<pre class="code" data-file="src/test/java/course/s1_4/ResultAndEventBusTest.java">package course.s1_4;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class ResultAndEventBusTest {
+
+    record BookingCreated(String id) {}
+    record BookingCancelled(String id) {}
+
+    static Result&lt;Integer, String&gt; parseGuests(String text) {
+        try { return Result.ok(Integer.parseInt(text)); }
+        catch (NumberFormatException e) { return Result.err("not a number: " + text); }
+    }
+
+    static Result&lt;Integer, String&gt; checkLimit(int guests) {
+        return guests &lt;= 10 ? Result.ok(guests) : Result.err("too many guests: " + guests);
+    }
+
+    @Test
+    void resultChainsWithoutExceptions() {
+        assertEquals(Result.ok(4), parseGuests("4").flatMap(ResultAndEventBusTest::checkLimit));
+        assertEquals(Result.err("too many guests: 12"), parseGuests("12").flatMap(ResultAndEventBusTest::checkLimit));
+        assertEquals(Result.err("not a number: x"), parseGuests("x").flatMap(ResultAndEventBusTest::checkLimit));
+        assertEquals("4 guests", parseGuests("4").map(n -&gt; n + " guests").orElse("?"));
+    }
+
+    @Test
+    void eventBusDeliversByTypeToken() {
+        var bus = new TypedEventBus();
+        List&lt;String&gt; seen = new ArrayList&lt;&gt;();
+        bus.subscribe(BookingCreated.class, e -&gt; seen.add("created " + e.id()));
+        bus.subscribe(BookingCancelled.class, e -&gt; seen.add("cancelled " + e.id()));
+        bus.subscribe(BookingCreated.class, (Object e) -&gt; seen.add("audit " + e));   // Consumer&lt;Object&gt; is fine
+
+        assertEquals(2, bus.publish(BookingCreated.class, new BookingCreated("b1")));
+        assertEquals(1, bus.publish(BookingCancelled.class, new BookingCancelled("b1")));
+        assertEquals(List.of("created b1", "audit BookingCreated[id=b1]", "cancelled b1"), seen);
+    }
+}</pre>
+
+<div class="step"><b>5</b><h3>Run everything</h3></div>
+<pre class="code" data-lang="sh">mvn test
+# Expected: Tests run: 38, Failures: 0  (30 earlier + 8 from 1.4)</pre>
+<div class="done"><h4>Done when</h4><ul>
+<li>All 38 tests pass, and you have seen the <code>LocalDate</code> compile error from step 1.</li>
+<li>You can explain PECS using <code>Collections.copy</code> without looking.</li>
+<li>You can explain why <code>TypedEventBus</code> needs a <code>Class&lt;T&gt;</code> parameter at all.</li></ul></div>
+<h3>Stretch tasks</h3>
+<ul>
+<li>Add <code>Result.recover(Function&lt;? super E, ? extends T&gt;)</code> that turns an error into a value, with a test.</li>
+<li>Write <code>static &lt;T&gt; T[] toArray(List&lt;T&gt; list, IntFunction&lt;T[]&gt; factory)</code> and call it with <code>String[]::new</code>. Explain why you need the factory (erasure).</li>
+<li>Make <code>TypedEventBus</code> also deliver to handlers registered for a supertype: publishing a <code>BookingCreated</code> should reach a handler subscribed to an interface <code>BookingEvent</code>. Hint: walk <code>getClass()</code>, its superclasses and interfaces.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================= SELF-CHECK ======================= -->
+<div class="tab" data-tab="check" data-label="Self-check">
+<p class="intro">Answer each question out loud first, then open the model answer.</p>
+<details class="qa"><summary>What is type erasure and why did Java choose it?</summary><div><p>The compiler checks generic types, then replaces type parameters with their bounds (<code>Object</code> if unbounded) and inserts casts. Runtime classes have no type arguments. It was chosen for migration compatibility: generic code and pre-Java-5 libraries share the same bytecode and classes.</p></div></details>
+<details class="qa"><summary>What can't you do because of erasure, and what are the workarounds?</summary><div><p>No <code>new T()</code> (pass a <code>Supplier&lt;T&gt;</code> or <code>Class&lt;T&gt;</code>), no <code>new T[]</code> or generic arrays (use lists, or cast an <code>Object[]</code>, or take an <code>IntFunction&lt;T[]&gt;</code>), no <code>instanceof List&lt;String&gt;</code> (only <code>List&lt;?&gt;</code>), no overloads differing only in type arguments, no static fields of type <code>T</code>.</p></div></details>
+<details class="qa"><summary>Why is List&lt;String&gt; not a subtype of List&lt;Object&gt;?</summary><div><p>Because then you could add an <code>Integer</code> through the <code>List&lt;Object&gt;</code> reference into a list that promises only strings, and a later read would throw <code>ClassCastException</code>. Generics are invariant to prevent that at compile time.</p></div></details>
+<details class="qa"><summary>How do arrays differ from generics in variance?</summary><div><p>Arrays are covariant (<code>String[]</code> is an <code>Object[]</code>) and reified: they know their element type at runtime and check every store, throwing <code>ArrayStoreException</code>. Generics are invariant and erased, checked at compile time. That mismatch is why generic arrays are forbidden.</p></div></details>
+<details class="qa"><summary>Explain PECS with an example.</summary><div><p>Producer Extends, Consumer Super. If a parameter provides T values you read, use <code>? extends T</code>; if it receives T values you write, use <code>? super T</code>. <code>Collections.copy(List&lt;? super T&gt; dest, List&lt;? extends T&gt; src)</code> lets you copy a <code>List&lt;Integer&gt;</code> into a <code>List&lt;Number&gt;</code>.</p></div></details>
+<details class="qa"><summary>Why does max use &lt;T extends Comparable&lt;? super T&gt;&gt;?</summary><div><p>Some types inherit <code>compareTo</code> from a supertype: <code>LocalDate</code> implements <code>Comparable&lt;ChronoLocalDate&gt;</code>. With <code>Comparable&lt;T&gt;</code> such types are rejected; <code>? super T</code> accepts comparison through any supertype, which is still type-safe.</p></div></details>
+<details class="qa"><summary>Wildcard or type parameter: how do you choose?</summary><div><p>If the type appears once in the signature, a wildcard is enough and reads more simply. If it links two positions (two parameters, or a parameter and the return type), use a named type parameter. Don't use wildcards in return types.</p></div></details>
+<details class="qa"><summary>What is heap pollution and how does it happen?</summary><div><p>A variable of a parameterized type refers to an object not of that type, for example a <code>List&lt;String&gt;</code> that contains an <code>Integer</code>. It arises from raw types, unchecked casts, and generic varargs. The failure surfaces later as a <code>ClassCastException</code> at an inserted cast.</p></div></details>
+<details class="qa"><summary>When is @SafeVarargs appropriate?</summary><div><p>On a <code>static</code>, <code>final</code> or <code>private</code> method with generic varargs that only reads the array and never stores it or exposes it to untrusted code. <code>List.of</code> and <code>Arrays.asList</code> use it. It silences the warning at every call site, so it's a promise you must keep.</p></div></details>
+<details class="qa"><summary>How do Jackson or Spring deserialize JSON into List&lt;Booking&gt; despite erasure?</summary><div><p>Through super type tokens: <code>new TypeReference&lt;List&lt;Booking&gt;&gt;() {}</code> creates an anonymous subclass whose class file records the generic superclass <code>TypeReference&lt;List&lt;Booking&gt;&gt;</code>; reflection (<code>getGenericSuperclass()</code>) reads the full type. Spring's <code>ParameterizedTypeReference</code> works the same way.</p></div></details>
+</div>
+</article>

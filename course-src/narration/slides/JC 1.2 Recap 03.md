@@ -1,0 +1,3 @@
+The second big idea from 1.1 was composition over inheritance. When we extended HashSet to count additions, we got six instead of three, because HashSet's inherited addAll calls our overridden add. Our subclass depended on an internal detail of its parent, the fragile base class problem. The fix was a forwarding wrapper that holds any Set and delegates to it.
+
+Keep that in mind today: the equals contract runs into a very similar problem with inheritance, because equals involves two objects that might be of different subclasses. Records and final classes are the clean way out. If your lab is done, you have the package course dot s1 underscore 1 with seven passing tests.

@@ -1,0 +1,5 @@
+Here is a classic interview question: is Java pass-by-value or pass-by-reference? The precise answer is: always pass-by-value. When you call a method, it gets a copy of each argument. For an int, the copy is the number itself. For an object, your variable does not hold the object; it holds a reference, a kind of address. The method receives a copy of that reference.
+
+Look at the picture. The caller's variable a holds reference number seven, pointing to a Point on the heap. Inside the method, the parameter p holds another copy of the same reference. If the method writes p dot x equals 99, it changes the one shared object, and the caller sees 99. But if the method writes p equals new Point, it only moves its own copy to object number nine. The caller's a still points to number seven.
+
+Why does this matter beyond the interview? It explains why a method can't “swap” two objects for its caller, why returning a new object is the clean way to produce a changed value, and why passing a mutable object into a method is a form of shared state you should be deliberate about.

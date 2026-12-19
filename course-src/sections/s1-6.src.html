@@ -1,0 +1,372 @@
+<article class="sec" data-id="1.6" data-title="Modern language features (9 → 25)">
+<div class="crumb"><a href="#home">Course map</a> › Chapter 1 · Modern Java Core</div>
+<h1 class="sec-title">1.6 Modern language features (Java 9 → 25)</h1>
+<div class="sec-meta"><span>Recap video 2 min</span><span>Theory video 11 min</span><span>Lab 60–80 min</span><span>Self-check 10 questions</span></div>
+<div class="goals"><h3>After this section you can explain</h3><ul>
+<li>How Java ships features now (6-month releases, LTS, previews) and which version brought what.</li>
+<li>When <code>var</code> helps and when it hides too much.</li>
+<li>Switch expressions, sealed types, pattern matching for <code>instanceof</code> and <code>switch</code>, and record patterns.</li>
+<li>Why exhaustive switches over sealed types make adding a new case safe.</li>
+<li>Data-oriented programming versus classic polymorphism and the Visitor pattern.</li>
+<li>The Java 22–25 additions: unnamed variables, flexible constructor bodies, module imports, compact source files.</li></ul></div>
+
+<!-- ======================= RECAP ======================= -->
+<div class="tab" data-tab="recap" data-label="Recap" data-next="Theory">
+<p class="intro">A short refresh of Section 1.5, then today’s plan: what the theory covers and what you build in the lab.</p>
+<div class="deck">
+<section class="slide mint">
+<div class="hd"><p class="eb">RECALL FIRST · SECTION 1.5</p><h2>Answer these out loud before the recap</h2></div>
+<div class="col"><div class="card t"><p class="k-l">QUESTION 1</p><p style="font-size:31px;color:#0F172A">What does it mean that streams are lazy and vertical?</p></div><div class="card t"><p class="k-l">QUESTION 2</p><p style="font-size:31px;color:#0F172A">How do you compute revenue per resource in one stream pipeline?</p></div><div class="card t"><p class="k-l">QUESTION 3</p><p style="font-size:31px;color:#0F172A">When does a parallel stream make things worse?</p></div></div>
+<p class="sm">Pause the video and answer each one in a sentence or two. Then compare with the next slides.</p>
+<aside class="say"><p>Before we recap Section 1.5, try to answer three questions out loud. Pulling an answer out of your memory, even a rough one, is what makes it stick. Pause the video whenever you need a moment.</p><p>One: What does it mean that streams are lazy and vertical?</p> <p>Two: How do you compute revenue per resource in one stream pipeline?</p> <p>Three: When does a parallel stream make things worse?</p><p>Got your answers? Now compare them with the recap.</p></aside>
+</section>
+
+
+<section class="slide mint">
+<div class="hd"><p class="eb">RECAP OF 1.5</p><h2>Streams, in four ideas</h2></div>
+<div class="g2">
+<div class="card t"><h3>Lazy and vertical</h3><p>Nothing runs until a terminal operation; elements flow one at a time; <code>findFirst</code> stops early; a stream is single-use.</p></div>
+<div class="card t"><h3>Collectors</h3><p><code>groupingBy(key, TreeMap::new, downstream)</code>, <code>partitioningBy</code>, <code>toMap</code> with a merge function, <code>teeing</code>.</p></div>
+<div class="card am"><h3>reduce vs collect</h3><p><code>reduce</code> for immutable values; <code>collect</code> for containers; primitive streams avoid boxing.</p></div>
+<div class="card am"><h3>Judgment</h3><p>Parallel only when large, CPU-bound and measured. <code>Optional</code> only as a return type; <code>orElseGet</code> for expensive defaults.</p></div>
+</div>
+<aside class="say"><p>Quick recap of streams. Pipelines are lazy and vertical: nothing runs until a terminal operation, elements flow one at a time, short-circuiting operations like findFirst stop early, and a stream can be used once.</p><p>Collectors answer reporting questions: groupingBy with a map factory and a downstream collector, partitioningBy for yes-or-no splits, toMap with a merge function, and teeing for two results in one pass.</p><p>reduce is for immutable values, collect for containers, and primitive streams avoid boxing. And use judgment: parallel streams only for large, CPU-bound, measured work, and Optional only as a return type.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">RECAP OF 1.5</p><h2>From pipelines to data-oriented code</h2></div>
+<div class="row">
+<div class="col"><p class="body">Your analytics treated bookings as <b>plain data</b>, <code>BookingRecord</code>, and put the logic in functions that transform it.</p>
+<p class="body">Today we push that further: model the possible <b>states</b> of a payment as a closed set of records, and let the compiler check that every function handles every state.</p></div>
+<div class="col"><div class="card t"><p class="k-l">CARRY FORWARD</p><p>The <code>Result&lt;T, E&gt;</code> from 1.4 becomes a textbook sealed interface: exactly two cases, <code>Ok</code> and <code>Err</code>.</p></div>
+<div class="card"><p class="k-l">YOUR LAB OUTPUT</p><p><code>course.s1_5</code>: seven analytics queries and stream mechanics tests. 51 tests, plus 2 gatherer tests on JDK 25.</p></div></div>
+</div>
+<aside class="say"><p>In the 1.5 lab you treated bookings as plain data, a BookingRecord, and put the logic into functions that transform that data.</p><p>Today we push that idea further. We'll model the possible states of a payment, pending, authorized, captured, refunded or failed, as a closed set of records, and let the compiler check that every function handles every state. The Result type from 1.4, with exactly two cases, Ok and Err, is the textbook example of what we'll build.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">TODAY · SECTION 1.6</p><h2>Today's plan: Modern language features (9 → 25)</h2></div>
+<div class="g3">
+<div class="card t"><p class="k-l">THEORY VIDEO · 11 MIN</p><ul><li>Release model and var</li><li>Switch, sealed types, record patterns</li><li>Exhaustive switches, safe new cases</li><li>What Java 22 to 25 added</li></ul></div>
+<div class="card am"><p class="k-l">LAB · 60–80 MIN</p><ul><li>Payment states as sealed records</li><li>Rules as exhaustive switches</li><li>Add a state, watch the compiler</li><li>Done: all tests pass</li></ul></div>
+<div class="card vi"><p class="k-l">SELF-CHECK · ~20 MIN</p><ul><li>10 interview questions</li><li>Answer out loud first</li><li>Then open the model answer</li><li>Misses go on your gaps list</li></ul></div>
+</div>
+<p class="call">Order: <b>theory video → lab → self-check</b>. About 1 h 31 min to 1 h 56 min in total.</p>
+<aside class="say"><p>Here's today's plan. The theory video, about eleven minutes, covers how Java ships features now and when var helps, then switch expressions, sealed types and record patterns, why an exhaustive switch makes a new case safe to add, and what Java 22 to 25 added. In the lab you model payment states as sealed records, write the rules as exhaustive switches, then add a new state and watch the compiler point at every place you must change. You're done when all tests pass, including the new cases. Then the ten self-check questions.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= THEORY ======================= -->
+<div class="tab" data-tab="theory" data-label="Theory" data-next="Lab">
+<p class="intro">Play the video lecture. The slide under it follows the voice, so you can read along or pause on a slide. The folded transcript has everything the teacher says.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SECTION 1.6 · MODERN JAVA CORE</p><h1>Modern language features</h1></div>
+<p class="lead" style="max-width:1450px">Java 8 code still runs everywhere, but interviewers expect you to write Java 17–25. The big shift is a set of features that work together: records, sealed types, switch expressions and pattern matching make data-oriented code safe and short.</p>
+<div class="g3" style="margin-top:16px">
+<div class="card t"><h3>The release model</h3><p>6-month releases, LTS, previews; <code>var</code>.</p></div>
+<div class="card t"><h3>The core four</h3><p>Switch expressions, sealed types, type patterns, record patterns.</p></div>
+<div class="card t"><h3>Using them</h3><p>Data-oriented design, then the Java 22–25 additions.</p></div>
+</div>
+<aside class="say"><p>Java 8 code still runs everywhere, and plenty of production code still looks like Java 8. But interviewers for senior roles now expect you to read and write Java 17 to 25 fluently, and to explain why these features exist.</p><p>The big change isn't one feature, it's a set that works together. Records give you plain data carriers. Sealed types close a hierarchy. Switch expressions return values. And pattern matching lets you test and take apart data in one step. Combined, they make data-oriented code both short and checked by the compiler.</p><p>We'll go in three parts: the release model and var; the core four features; and how to use them, comparing data-oriented design with classic polymorphism, plus the smaller additions from Java 22 to 25.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE RELEASE MODEL</p><h2>A release every six months, an LTS every two years</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">Since Java 10 a new version ships every March and September. Every fourth is <b>LTS</b> (long-term support): 11, 17, 21, 25. Most companies run an LTS.</p>
+<p class="body">Big features arrive first as <b>preview</b> (complete, may still change, needs <code>--enable-preview</code>) or <b>incubator</b> APIs, then become final a few releases later.</p>
+<div class="call">Interview tip: say which LTS you've used in production and name what you rely on from it, for example records and virtual threads from 21.</div>
+</div>
+<table style="align-self:flex-start;font-size:24px">
+<tr><th>Version</th><th>Final features you use most</th></tr>
+<tr><td><b>10–11</b> LTS</td><td><code>var</code>, <code>HttpClient</code>, <code>String.strip/isBlank</code></td></tr>
+<tr><td><b>14–16</b></td><td>Switch expressions, text blocks, records, <code>instanceof</code> patterns</td></tr>
+<tr><td><b>17</b> LTS</td><td>Sealed classes</td></tr>
+<tr><td><b>21</b> LTS</td><td>Pattern <code>switch</code>, record patterns, virtual threads, sequenced collections</td></tr>
+<tr><td><b>22–24</b></td><td>Unnamed <code>_</code>, FFM API, stream gatherers</td></tr>
+<tr><td><b>25</b> LTS</td><td>Flexible constructor bodies, module imports, compact source files, scoped values</td></tr>
+</table>
+</div>
+<aside class="say"><p>First, how Java ships features now, because it explains why “which Java version?” is a real interview question.</p><p>Since Java 10 there's a new release every March and every September. Every fourth release is a long-term-support release, LTS: 11, 17, 21 and now 25, released in September 2025. Most companies run an LTS and upgrade from one to the next.</p><p>Large features arrive first as previews. A preview feature is complete, but it can still change based on feedback, and you must turn it on with the enable-preview flag. APIs can also arrive as incubator modules. A few releases later they become final. Structured concurrency, for example, is still in preview in Java 25.</p><p>The table shows the features you'll use most, by version. Var and the HTTP client in 10 and 11. Switch expressions, text blocks, records and instanceof patterns between 14 and 16. Sealed classes in 17. Pattern matching for switch, record patterns, virtual threads and sequenced collections in 21. Unnamed variables and stream gatherers in 22 to 24. And in 25: flexible constructor bodies, module import declarations, compact source files and scoped values. An interview tip: say which LTS you've run in production and what you rely on from it.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE RELEASE MODEL</p><h2>var: local type inference, used with care</h2></div>
+<div class="row">
+<div class="col">
+<pre class="code xs">
+var bookings = new ArrayList&lt;BookingRecord&gt;();  // obvious: good
+var byResource = new TreeMap&lt;String, List&lt;BookingRecord&gt;&gt;();
+for (var entry : byResource.entrySet()) { ... }   // long type: good
+
+var result = service.process(request);   // what type is this?
+var list = new ArrayList&lt;&gt;();             // ArrayList&lt;Object&gt;!
+var count = 0;                            // int — then count += 0.5?
+</pre>
+<p class="body"><code>var</code> asks the compiler to infer a local variable's type from its initializer. The type is still static and fixed; nothing becomes dynamic.</p>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">USE IT WHEN</p><p>The type is obvious from the right-hand side, or long and noisy (nested generics, iterator entries).</p></div>
+<div class="card am"><p class="k-l am">AVOID IT WHEN</p><p>The reader can't tell the type, the literal's type is surprising, or you code against an interface: <code>var</code> gives you <code>ArrayList</code>, not <code>List</code>.</p></div>
+<div class="card"><p class="k-l">NOT ALLOWED</p><p>Fields, parameters, return types, <code>var x = null;</code>, <code>var f = () -&gt; 1;</code> (a lambda needs a target type).</p></div>
+</div>
+</div>
+<aside class="say"><p>Var, from Java 10, asks the compiler to infer a local variable's type from its initializer. It's a common misunderstanding that this makes Java dynamic. It doesn't. The type is inferred once, at compile time, and fixed; var count equals zero is an int forever.</p><p>Use it when the type is obvious from the right-hand side, like var bookings equals new ArrayList of BookingRecord, or when the type is long and adds noise, like a TreeMap of String to List of BookingRecord, or a Map dot Entry in a for loop.</p><p>Avoid it when the reader can't tell the type, like var result equals service dot process: now you need an IDE to read the code. Watch the diamond trap from 1.4: var list equals new ArrayList with an empty diamond gives an ArrayList of Object. Literals can surprise: var count equals zero is an int, so adding 0.5 later doesn't compile. And var gives you the concrete type, ArrayList, not the List interface.</p><p>It's not allowed for fields, parameters or return types, with a null initializer, or with a lambda, because a lambda needs a target type to know which interface it implements.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE CORE FOUR</p><h2>Switch expressions</h2></div>
+<div class="row">
+<div class="col">
+<p class="k-l rd">OLD STATEMENT</p>
+<pre class="code xs">
+int surcharge;
+switch (day) {
+    case SATURDAY:
+    case SUNDAY:
+        surcharge = 20;
+        break;              // forget it → fall-through bug
+    case FRIDAY:
+        surcharge = 10;
+        break;
+    default:
+        surcharge = 0;
+}
+</pre>
+</div>
+<div class="col">
+<p class="k-l">SWITCH EXPRESSION (JAVA 14)</p>
+<pre class="code xs">
+int surcharge = switch (day) {
+    case SATURDAY, SUNDAY -&gt; 20;
+    case FRIDAY -&gt; {
+        int base = 5;
+        yield base * 2;    // value from a block
+    }
+    default -&gt; 0;
+};
+</pre>
+<ul>
+<li>Arrow cases never fall through.</li>
+<li>Several labels per case.</li>
+<li>It's an <b>expression</b>: it returns a value.</li>
+<li><b>Exhaustive</b>: every input must be covered, or it doesn't compile.</li>
+</ul>
+</div>
+</div>
+<aside class="say"><p>Let's start the core four with switch expressions, final since Java 14.</p><p>On the left is the old switch statement. You declare a variable, assign it in every branch, and must remember break in every case, or execution falls through into the next case. Forgetting a break is a classic bug, and the compiler says nothing.</p><p>On the right is the switch expression. Arrow cases never fall through. One case can list several labels, Saturday comma Sunday. If a case needs several statements, use a block, and return its value with yield. And because the whole switch is an expression, it produces a value you assign directly.</p><p>The most important property is exhaustiveness. A switch expression must cover every possible input, otherwise it doesn't compile. For an enum you either list every constant or add a default. That property becomes powerful in a moment, when we combine switch with sealed types.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE CORE FOUR</p><h2>Sealed types: a closed set of subtypes</h2></div>
+<div class="row">
+<pre class="code xs wide">
+public sealed interface PaymentState
+        permits Pending, Authorized, Captured, Refunded, Failed {
+
+    record Pending(Money amount)
+            implements PaymentState {}
+    record Authorized(Money amount, String authCode)
+            implements PaymentState {}
+    record Captured(Money amount, Instant at)
+            implements PaymentState {}
+    record Refunded(Money amount, Money refunded)
+            implements PaymentState {}
+    record Failed(String reason, boolean retryable)
+            implements PaymentState {}
+}
+</pre>
+<div class="col">
+<div class="card t"><p class="k-l">THE RULES</p><p>Only the permitted classes may extend or implement it. Each must be <code>final</code> (records are), <code>sealed</code>, or <code>non-sealed</code> (reopens that branch). They live in the same module, or the same package.</p></div>
+<div class="card t"><p class="k-l">WHY IT MATTERS</p><p>The compiler <b>knows every case</b>, so a switch over the type needs no <code>default</code> and is checked for completeness. And a library can expose a type without letting outsiders implement it.</p></div>
+</div>
+</div>
+<aside class="say"><p>Sealed types, final since Java 17, close a hierarchy. A sealed interface or class lists, in its permits clause, exactly which classes may extend or implement it. Nobody else can.</p><p>Here our PaymentState has exactly five states: Pending, Authorized, Captured, Refunded and Failed, each a record holding the data that belongs to that state. A captured payment has an amount and a timestamp; a failed one has a reason and whether it's retryable. Notice there's no shared status field and no nullable fields that only make sense in some states. Each state carries only what it needs.</p><p>The rules: every permitted subclass must be final, which records are automatically, or sealed itself, or non-sealed, which deliberately reopens that one branch for extension. And they must live in the same module, or in the same package if you don't use modules. When the subclasses are in the same file, you can even leave out permits.</p><p>Why does it matter? Because now the compiler knows every possible case. A switch over PaymentState needs no default branch, and the compiler checks that it's complete. And library authors can expose a type without letting outsiders implement it.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE CORE FOUR</p><h2>Pattern matching: test and extract in one step</h2></div>
+<div class="row">
+<div class="col">
+<p class="k-l">INSTANCEOF PATTERN (JAVA 16)</p>
+<pre class="code xs">
+// before
+if (state instanceof Failed) {
+    Failed f = (Failed) state;
+    log(f.reason());
+}
+// now: test, cast and bind
+if (state instanceof Failed f &amp;&amp; f.retryable()) {
+    retry(f.reason());
+}
+</pre>
+<div class="card am"><p class="k-l am">NULL</p><p>A pattern <code>switch</code> throws <code>NullPointerException</code> on null unless you add <code>case null -&gt;</code>.</p></div>
+</div>
+<div class="col">
+<p class="k-l">PATTERN SWITCH (JAVA 21)</p>
+<pre class="code xs">
+String label = switch (state) {
+    case Pending p    -&gt; "Waiting: " + p.amount();
+    case Failed f when f.retryable()
+                      -&gt; "Will retry";
+    case Failed f     -&gt; "Failed: " + f.reason();
+    case Authorized a -&gt; "Authorized";
+    case Captured c   -&gt; "Paid";
+    case Refunded r   -&gt; "Refunded";
+};   // no default: sealed, so exhaustive
+</pre>
+<p class="sm"><b>Order matters:</b> the guarded <code>Failed</code> case must come before the plain one. The compiler rejects a case that an earlier one already covers (“dominated”).</p>
+</div>
+</div>
+<aside class="say"><p>Pattern matching lets you test a value's type and pull it apart in one step.</p><p>The first form, final in Java 16, is the instanceof pattern. Before, you wrote instanceof Failed, then on the next line declared a variable and cast. Now instanceof Failed f tests, casts and binds the variable f at once, and you can use f immediately in the same condition, like and-and f dot retryable.</p><p>The second form, final in Java 21, is the pattern switch. Each case is a type pattern. A case can also have a guard with the keyword when, like case Failed f when f dot retryable. Because PaymentState is sealed and every subtype is covered, there's no default, and the compiler checks completeness.</p><p>Two rules to know. Order matters: cases are tried from top to bottom, so the guarded Failed case must come before the plain Failed case. If you put the plain one first, the compiler reports that the guarded case is dominated, unreachable, and refuses to compile. And null: a pattern switch throws NullPointerException on a null input, unless you add an explicit case null.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE CORE FOUR</p><h2>Record patterns: deconstruct, nest and guard</h2></div>
+<div class="row">
+<pre class="code xs wide">
+static String label(PaymentState state) {
+    return switch (state) {
+        case Pending p -&gt; "Waiting for " + p.amount();
+        case Authorized(Money amount, String code)
+                -&gt; "Authorized " + amount + " (" + code + ")";
+        case Captured(Money amount, Instant at) -&gt; "Paid " + amount;
+        case Refunded(Money amount, Money refunded)
+                when refunded.equals(amount) -&gt; "Fully refunded";
+        case Refunded(Money amount, Money refunded)
+                -&gt; "Partially refunded " + refunded;
+        case Failed(String reason, boolean retryable)
+                when retryable -&gt; "Failed, will retry: " + reason;
+        case Failed f -&gt; "Failed: " + f.reason();
+    };
+}
+</pre>
+<div class="col">
+<div class="card t"><p class="k-l">DECONSTRUCTION</p><p><code>Captured(Money amount, Instant at)</code> matches a <code>Captured</code> and binds its components through the accessors, no getters needed.</p></div>
+<div class="card t"><p class="k-l">NESTING</p><p>Patterns nest: <code>case Captured(Money(var value, var currency), var at)</code> reaches inside the money too. <code>var</code> infers each component's type.</p></div>
+</div>
+</div>
+<aside class="say"><p>Record patterns, final in Java 21, go one step further: they deconstruct a record into its components in the pattern itself.</p><p>Case Authorized open paren Money amount, String code close paren matches an Authorized state and binds its two components, amount and code, using the record's accessors. You don't call any getters. You can combine this with guards: the Refunded case with when refunded equals amount means “fully refunded”, and the next Refunded case catches the partial refunds.</p><p>Patterns also nest. Money is itself a record, so case Captured of Money of var value, var currency, and var at reaches all the way inside in one line. Var in a pattern simply infers each component's type.</p><p>This exact label method is in today's lab. Read it top to bottom: it's the business rules for display, one line per situation, and the compiler guarantees that no state is forgotten.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">USING THEM</p><h2>Data-oriented programming vs classic polymorphism</h2></div>
+<div class="row">
+<div class="card t"><h3>Polymorphism: behaviour in the types</h3><p>Each subclass overrides <code>label()</code>, <code>fee()</code>, <code>capture()</code>. Adding a <b>new type</b> is easy: one new class. Adding a <b>new operation</b> means editing every class.</p><p>Best for an <b>open</b> set of types, such as plugins or strategies.</p></div>
+<div class="card am"><h3>Data-oriented: data + exhaustive switches</h3><p>Records hold data; operations are functions that switch over a sealed type. Adding a <b>new operation</b> is easy: one new function. Adding a <b>new type</b> breaks compilation of every switch, which shows you each place to decide.</p><p>Best for a <b>closed</b> set of cases: states, events, messages, results.</p></div>
+</div>
+<div class="call">The <b>Visitor pattern</b> was the old way to get “add operations without touching the types” in Java, with an <code>accept</code>/<code>visit</code> method pair per type. Sealed types plus pattern switch give the same safety with a fraction of the code.</div>
+<aside class="say"><p>Now the design question that a senior should be able to discuss: when do you put behaviour inside the types, and when do you use data plus exhaustive switches?</p><p>Classic polymorphism puts behaviour in the types. Each payment state class overrides label, fee and capture. Adding a new type is easy: one new class with its overrides. But adding a new operation, say a refund policy, means editing every class. That's the right choice for an open set of types, like plugins or strategies, where new types appear often.</p><p>Data-oriented programming does the opposite. Records hold only data, and each operation is a function that switches over the sealed type. Adding a new operation is easy: write one new function. Adding a new type is harder, but in a good way: the moment you add a Disputed state, every exhaustive switch stops compiling, and the compiler lists exactly the places where you have to decide what a disputed payment means. That's the right choice for a closed set of cases, like states, events, messages and results.</p><p>This trade-off is known as the expression problem. And in older Java, the way to get “add operations without touching the types” was the Visitor pattern, with an accept and a visit method pair for every type. Sealed types with pattern switch give you the same compile-time safety with a fraction of the code.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">USING THEM</p><h2>Java 22–25: the smaller additions</h2></div>
+<div class="g2">
+<div class="card t"><p class="k-l">UNNAMED VARIABLES · 22</p><pre class="code xs">
+case Captured(var amount, _) -&gt; amount;
+try { ... } catch (NumberFormatException _) { ... }
+</pre><p><code>_</code> marks something you must declare but won't use.</p></div>
+<div class="card t"><p class="k-l">FLEXIBLE CONSTRUCTOR BODIES · 25</p><pre class="code xs">
+ResourceName(String raw) {
+    var clean = raw.strip();
+    if (clean.isEmpty())
+        throw new IllegalArgumentException();
+    super(clean);   // no longer must be first
+}
+</pre><p>Validate arguments before <code>super(...)</code>, without static helpers.</p></div>
+<div class="card"><p class="k-l">MODULE IMPORTS · 25</p><pre class="code xs">
+import module java.base;  // all its packages
+</pre><p>Handy for scripts and examples.</p></div>
+<div class="card"><p class="k-l">COMPACT SOURCE FILES · 25</p><pre class="code xs">
+void main() { IO.println("Hello"); }
+</pre><p>No class, no <code>static</code>: run with <code>java Hello.java</code>.</p></div>
+</div>
+<aside class="say"><p>Finally, the smaller additions from Java 22 to 25 that you'll see in modern code.</p><p>Unnamed variables, final in Java 22: an underscore marks something you must declare but won't use, like a record component you don't need in a pattern, or an exception variable in a catch block. It tells the reader, and the compiler, that ignoring it is intentional.</p><p>Flexible constructor bodies, final in Java 25: until now, super had to be the very first statement in a constructor, so validating or transforming arguments needed awkward static helper methods. Now you can run statements before super, as long as they don't use the object being constructed. Here we strip the raw name and reject blanks before passing it to the parent.</p><p>Module import declarations, also in 25: import module java dot base imports every package exported by that module, handy for scripts and examples.</p><p>And compact source files with instance main methods: a file can contain just void main, with no class declaration and no static, and you print with IO dot println. Run it with java Hello dot java. It's aimed at learning and scripting, but it's also great for quick experiments while you study.</p></aside>
+</section>
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SUMMARY</p><h2>What to say in an interview</h2></div>
+<div class="g2">
+<div class="card"><p>Java ships every six months with an LTS every two years (21, 25); big features arrive as previews first.</p></div>
+<div class="card"><p><code>var</code> infers a fixed static type; use it when the type is obvious or noisy, never when it hides meaning.</p></div>
+<div class="card"><p>Switch expressions return values, never fall through and must be exhaustive.</p></div>
+<div class="card"><p>Sealed types close a hierarchy, so switches over them need no <code>default</code> and are checked for completeness.</p></div>
+<div class="card"><p>Type and record patterns test and deconstruct in one step; guards refine cases; order and <code>case null</code> matter.</p></div>
+<div class="card"><p>Closed set of cases → data + exhaustive switches. Open set of types → polymorphism. Visitor is the legacy workaround.</p></div>
+</div>
+<aside class="say"><p>Here's what to say in an interview. Java ships every six months, with an LTS every two years, 21 and 25 being the current ones, and big features arrive as previews first.</p><p>Var infers a fixed static type; use it when the type is obvious or noisy, never when it hides meaning.</p><p>Switch expressions return values, never fall through, and must be exhaustive. Sealed types close a hierarchy, so a switch over them needs no default and is checked for completeness. Type patterns and record patterns test and deconstruct in one step, guards refine cases, and you have to mind case order and null.</p><p>And the design rule: for a closed set of cases, use data plus exhaustive switches; for an open set of types, use polymorphism; and the Visitor pattern is the legacy workaround. Now open the lab: you'll model payment states, write the rules as exhaustive switches, and then watch the compiler find every place to update when a new state appears.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= LAB ======================= -->
+<div class="tab" data-tab="lab" data-label="Lab" data-next="Self-check">
+<div class="prose">
+<h3>Lab 1.6 — Payment states with sealed types and pattern matching</h3>
+<p>You will model the lifecycle of a capstone payment as a sealed interface of records, write three business rules as exhaustive pattern-matching switches, then add a new state and let the compiler show you every rule that must change. Package: <code>course.s1_6</code> (it reuses <code>Money</code> from 1.2). Time: 60–80 minutes.</p>
+<table><tr><th>You will build</th><th>It proves</th></tr>
+<tr><td><code>PaymentState</code> (sealed, 5 records)</td><td>Each state carries only its own data; the set is closed.</td></tr>
+<tr><td><code>PaymentRules</code>: <code>label</code>, <code>capture</code>, <code>fee</code></td><td>Record patterns, guards and exhaustive switches without <code>default</code>.</td></tr>
+<tr><td>The “add a state” experiment</td><td>The compiler finds every place a new case must be handled.</td></tr>
+<tr><td><code>ModernSyntaxJdk25</code></td><td><code>_</code> patterns and validation before <code>super(...)</code>.</td></tr></table>
+
+<div class="step"><b>1</b><h3>Model the states</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_6/PaymentState.java"></pre>
+<div class="why"><b>Why records per state instead of one class with a <code>status</code> enum:</b> with one class, <code>authCode</code> and <code>failureReason</code> would be nullable fields that are only meaningful in some statuses, and nothing stops <code>status = CAPTURED, capturedAt = null</code>. Here, a <code>Captured</code> can't exist without its timestamp. Invalid states can't be represented.</div>
+
+<div class="step"><b>2</b><h3>Write the rules as exhaustive switches</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_6/PaymentRules.java"></pre>
+<div class="why"><b>Why <code>capture</code> returns the same object for an already captured payment:</b> payment providers and message brokers deliver retries. Making the transition idempotent means a duplicate “capture” command is harmless. You'll meet idempotency again in Chapters 12 and 13.</div>
+<pre class="code" data-file="src/test/java/course/s1_6/PaymentRulesTest.java"></pre>
+
+<div class="step"><b>3</b><h3>The experiment: add a state</h3></div>
+<p>Add a sixth state to <code>PaymentState</code>, both to <code>permits</code> and as a record:</p>
+<pre class="code">
+record Disputed(Money amount, String caseId) implements PaymentState {}
+</pre>
+<p>Run <code>mvn compile</code>. You should get three errors, one per switch in <code>PaymentRules</code>: “the switch expression does not cover all possible input values”. Each one is a business decision the compiler won't let you forget: what does a disputed payment show, can it be captured, does it cost a fee? Add a case for <code>Disputed</code> in each switch (for example: label <code>"Disputed: case " + caseId</code>, capture throws, fee is zero), then add a test.</p>
+<div class="warn"><b>Now see what <code>default</code> would have cost:</b> temporarily add <code>default -&gt; "Unknown"</code> to <code>label</code> and remove its <code>Disputed</code> case. It compiles, and disputed payments silently show “Unknown”. That's why exhaustive switches over sealed types should not have a <code>default</code>.</div>
+
+<div class="step"><b>4</b><h3>Java 25 syntax</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_6/ModernSyntaxJdk25.java"></pre>
+<pre class="code" data-file="src/test/java/course/s1_6/ModernSyntaxJdk25Test.java"></pre>
+
+<div class="step"><b>5</b><h3>Run everything</h3></div>
+<pre class="code" data-lang="sh">
+mvn test
+# Expected on JDK 25: Tests run: 60 + the Disputed tests you added, Failures: 0
+</pre>
+<div class="done"><h4>Done when</h4><ul>
+<li>All tests pass, including your new <code>Disputed</code> cases.</li>
+<li>You saw the three compile errors from step 3 and can explain why <code>default</code> hides them.</li>
+<li>You can explain when you'd choose polymorphism instead of a sealed type and switches.</li></ul></div>
+<h3>Stretch tasks</h3>
+<ul>
+<li>Turn <code>Result&lt;T, E&gt;</code> from 1.4 into a <code>sealed interface</code> and rewrite <code>map</code> and <code>flatMap</code> with a pattern switch over <code>Ok</code> and <code>Err</code>.</li>
+<li>Write <code>describeNested</code> that uses a nested record pattern, <code>case Captured(Money(var value, var currency), var at)</code>, to print amounts over 1,000 in a special way.</li>
+<li>Implement the same three rules the polymorphic way: an abstract <code>label()</code>, <code>capture()</code> and <code>fee()</code> on each record. Count which files change when you add <code>Disputed</code>, and when you add a fourth rule.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================= SELF-CHECK ======================= -->
+<div class="tab" data-tab="check" data-label="Self-check">
+<p class="intro">Answer each question out loud first, then open the model answer.</p>
+<details class="qa"><summary>How does Java release features now, and what is an LTS?</summary><div><p>A feature release every six months (March and September). Every two years one is designated long-term support, with years of updates from vendors: 11, 17, 21, 25. Big features first appear as previews (enabled with <code>--enable-preview</code>) or incubator modules and are finalized in later releases.</p></div></details>
+<details class="qa"><summary>Does var make Java dynamically typed?</summary><div><p>No. The compiler infers the static type once from the initializer and it never changes. It's only for local variables with an initializer; not for fields, parameters, returns, null initializers or lambdas. Use it where the type is obvious or noisy, not where it hides meaning.</p></div></details>
+<details class="qa"><summary>What are the advantages of switch expressions over the old switch statement?</summary><div><p>They return a value, arrow cases never fall through, one case can have several labels, blocks return with <code>yield</code>, and the switch must be exhaustive, so a missing enum constant or sealed subtype is a compile error rather than a silent bug.</p></div></details>
+<details class="qa"><summary>What are sealed classes and what rules apply to their subclasses?</summary><div><p>A sealed class or interface lists its permitted direct subtypes with <code>permits</code> (inferred if they're in the same file). Each permitted subtype must be <code>final</code>, <code>sealed</code> or <code>non-sealed</code>, and be in the same module (or package when not using modules). They let the compiler know all cases and let libraries control extension.</p></div></details>
+<details class="qa"><summary>Why should an exhaustive switch over a sealed type not have a default branch?</summary><div><p>Without <code>default</code>, adding a new permitted subtype makes every such switch fail to compile, pointing at each place that needs a decision. A <code>default</code> silently absorbs the new case and hides missing business logic.</p></div></details>
+<details class="qa"><summary>What are guards and dominance in pattern switches?</summary><div><p>A guard (<code>case Failed f when f.retryable()</code>) adds a condition to a pattern. Cases are tried in order; a case that can never match because an earlier one covers it is “dominated” and rejected by the compiler, so specific and guarded cases must come before general ones.</p></div></details>
+<details class="qa"><summary>How does a pattern switch handle null?</summary><div><p>It throws <code>NullPointerException</code> unless there's an explicit <code>case null</code> (which can be combined: <code>case null, default -&gt;</code>). This keeps legacy behaviour for switches that never had to deal with null.</p></div></details>
+<details class="qa"><summary>What is a record pattern?</summary><div><p>A pattern that matches a record type and binds its components: <code>case Captured(Money amount, Instant at)</code>. Components are read through the accessors, patterns can nest (<code>Captured(Money(var v, var c), var at)</code>), use <code>var</code> for inference and <code>_</code> for components you don't need.</p></div></details>
+<details class="qa"><summary>Data-oriented programming or polymorphism: how do you decide?</summary><div><p>It's the expression problem. Polymorphism (behaviour in subclasses) makes adding types easy and adding operations hard: good for open sets like plugins. Sealed records plus exhaustive switches make adding operations easy and adding types compiler-guided: good for closed sets like states, events and results. Visitor was the pre-sealed workaround for the second case.</p></div></details>
+<details class="qa"><summary>What changed in constructors in Java 25?</summary><div><p>Flexible constructor bodies (JEP 513): statements may appear before <code>super(...)</code> or <code>this(...)</code>, as long as they don't use the instance being created (they may initialize its fields). It allows validating and transforming arguments before calling the parent constructor without static helper methods.</p></div></details>
+</div>
+</article>

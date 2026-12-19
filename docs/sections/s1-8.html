@@ -1,0 +1,626 @@
+<article class="sec" data-id="1.8" data-title="I/O, NIO.2 and serialization">
+<div class="crumb"><a href="#home">Course map</a> › Chapter 1 · Modern Java Core</div>
+<h1 class="sec-title">1.8 I/O, NIO.2 and serialization</h1>
+<div class="sec-meta"><span>Recap video 2 min</span><span>Theory video 11 min</span><span>Lab 60–90 min</span><span>Self-check 10 questions</span></div>
+<div class="goals"><h3>After this section you can explain</h3><ul>
+<li>Byte streams versus character streams, and how decorators stack (<code>BufferedReader</code> over <code>InputStreamReader</code>).</li>
+<li>Why buffering matters, and how to process a file of any size with constant memory.</li>
+<li>How charsets turn bytes into text, and how to avoid “mojibake”.</li>
+<li>The NIO.2 <code>Files</code>/<code>Path</code> API, and which methods must be closed.</li>
+<li>Channels, buffers (<code>flip</code>/<code>clear</code>), memory-mapped files and zero-copy transfer.</li>
+<li>Why Java serialization is dangerous, how to filter it, and what to use instead (JSON with Jackson 3).</li></ul></div>
+
+<!-- ======================= RECAP ======================= -->
+<div class="tab" data-tab="recap" data-label="Recap" data-next="Theory">
+<p class="intro">A short refresh of Section 1.7, then today’s plan: what the theory covers and what you build in the lab.</p>
+<div class="deck">
+<section class="slide mint">
+<div class="hd"><p class="eb">RECALL FIRST · SECTION 1.7</p><h2>Answer these out loud before the recap</h2></div>
+<div class="col"><div class="card t"><p class="k-l">QUESTION 1</p><p style="font-size:31px;color:#0F172A">Checked or unchecked exceptions: what is the modern default, and why?</p></div><div class="card t"><p class="k-l">QUESTION 2</p><p style="font-size:31px;color:#0F172A">What is a suppressed exception?</p></div><div class="card t"><p class="k-l">QUESTION 3</p><p style="font-size:31px;color:#0F172A">What must you do when you catch InterruptedException?</p></div></div>
+<p class="sm">Pause the video and answer each one in a sentence or two. Then compare with the next slides.</p>
+<aside class="say"><p>Before we recap Section 1.7, try to answer three questions out loud. Pulling an answer out of your memory, even a rough one, is what makes it stick. Pause the video whenever you need a moment.</p><p>One: Checked or unchecked exceptions: what is the modern default, and why?</p> <p>Two: What is a suppressed exception?</p> <p>Three: What must you do when you catch InterruptedException?</p><p>Got your answers? Now compare them with the recap.</p></aside>
+</section>
+
+
+<section class="slide mint">
+<div class="hd"><p class="eb">RECAP OF 1.7</p><h2>Error handling in four rules</h2></div>
+<div class="g2">
+<div class="card t"><h3>Unchecked by default</h3><p>Domain and infrastructure failures are unchecked and handled at the boundary; checked only when the direct caller can recover.</p></div>
+<div class="card t"><h3>Translate, keep the cause</h3><p>Adapters turn <code>IOException</code> into domain exceptions with the original attached; one place maps them to API errors.</p></div>
+<div class="card am"><h3>Resources</h3><p>try-with-resources closes in reverse order; close failures become suppressed exceptions; never <code>return</code> in <code>finally</code>.</p></div>
+<div class="card am"><h3>Interruption</h3><p>Restore the flag with <code>Thread.currentThread().interrupt()</code> or propagate the exception.</p></div>
+</div>
+<aside class="say"><p>Quick recap of error handling. Domain and infrastructure failures are unchecked by default and handled at the boundary; checked exceptions only when the direct caller can recover.</p><p>Adapters translate low-level exceptions like IOException into domain exceptions and always keep the cause, and one central place maps them to API errors without leaking internals.</p><p>Try-with-resources closes in reverse order and keeps close failures as suppressed exceptions, and you never return from a finally block. And when you catch InterruptedException, restore the flag or propagate it.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">RECAP OF 1.7</p><h2>Today's link: I/O is where exceptions live</h2></div>
+<div class="row">
+<div class="col"><p class="body">Almost every method in <code>java.io</code> and <code>java.nio.file</code> throws <code>IOException</code>, and almost every one opens something that must be closed.</p>
+<p class="body">So today you'll use yesterday's tools constantly: try-with-resources around every reader and stream, and translation of <code>IOException</code> where it leaves the I/O layer.</p></div>
+<div class="col"><div class="card t"><p class="k-l">CARRY FORWARD</p><p>Your <code>Resources.Tracked</code> showed close order and suppressed exceptions. A <code>BufferedReader</code> over a file is exactly that kind of resource.</p></div>
+<div class="card"><p class="k-l">YOUR LAB OUTPUT</p><p><code>course.s1_7</code>: the sealed <code>BookingException</code>, <code>ApiError</code>, the gateway adapter and resource experiments. 64 tests, plus 4 on JDK 25.</p></div></div>
+</div>
+<aside class="say"><p>Today's topic is where exceptions live. Almost every method in java dot io and java dot nio dot file throws IOException, and almost every one opens something that must be closed: a file handle, a channel, a stream of lines. So you'll use yesterday's tools all the time: try-with-resources around every reader, and translation of IOException where it leaves the I/O layer. The Tracked resource from yesterday's lab behaves exactly like a BufferedReader over a file.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">TODAY · SECTION 1.8</p><h2>Today's plan: I/O, NIO.2 and serialization</h2></div>
+<div class="g3">
+<div class="card t"><p class="k-l">THEORY VIDEO · 11 MIN</p><ul><li>Byte and character streams</li><li>Buffering and charsets</li><li>Files, channels, buffers, mapping</li><li>Why serialization is dangerous</li></ul></div>
+<div class="card am"><p class="k-l">LAB · 60–90 MIN</p><ul><li>Generate a large CSV</li><li>Import it with constant memory</li><li>Channels and allow-listed deserialization</li><li>Done: all tests pass</li></ul></div>
+<div class="card vi"><p class="k-l">SELF-CHECK · ~20 MIN</p><ul><li>10 interview questions</li><li>Answer out loud first</li><li>Then open the model answer</li><li>Misses go on your gaps list</li></ul></div>
+</div>
+<p class="call">Order: <b>theory video → lab → self-check</b>. About 1 h 31 min to 2 h 06 min in total.</p>
+<aside class="say"><p>Here's today's plan. The theory video, about eleven minutes, covers byte and character streams and how decorators stack, why buffering matters and how charsets turn bytes into text, the Files and Path API with channels, buffers and memory-mapped files, and why Java serialization is dangerous and what to use instead. In the lab you generate a large CSV and import it with constant memory, then work with channels and allow-listed deserialization. You're done when all tests pass and you have seen the flat heap in the benchmark. Then the ten self-check questions.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= THEORY ======================= -->
+<div class="tab" data-tab="theory" data-label="Theory" data-next="Lab">
+<p class="intro">Play the video lecture. The slide under it follows the voice, so you can read along or pause on a slide. The folded transcript has everything the teacher says.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SECTION 1.8 · MODERN JAVA CORE</p><h1>I/O, NIO.2 and serialization</h1></div>
+<p class="lead" style="max-width:1450px">Backend services read files, sockets and messages all day. This section explains how Java moves bytes and turns them into text and objects, how to handle data far larger than memory, and why the built-in serialization is a security risk.</p>
+<div class="g3" style="margin-top:16px">
+<div class="card t"><h3>Classic I/O</h3><p>Streams and readers, decorators, buffering, charsets.</p></div>
+<div class="card t"><h3>NIO.2</h3><p><code>Files</code> and <code>Path</code>, channels and buffers, mapping, zero-copy.</p></div>
+<div class="card t"><h3>Objects as bytes</h3><p>Java serialization and its risks; JSON with Jackson.</p></div>
+</div>
+<aside class="say"><p>Every backend service reads and writes bytes all day: files, network sockets, messages from Kafka, HTTP bodies. This section explains how Java moves those bytes, how it turns them into text and objects, how to process data far larger than your memory, and why Java's built-in serialization is a security risk you should avoid.</p><p>We'll go in three parts. Classic I/O: streams and readers, the decorator design, buffering and charsets. NIO dot 2: the Files and Path API, then channels, buffers, memory-mapped files and zero-copy. And objects as bytes: Java serialization and how to make it safe, and JSON with Jackson, which is what you'll actually use.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">CLASSIC I/O</p><h2>Bytes vs characters, and the decorator stack</h2></div>
+<svg width="1696" height="230" viewBox="0 0 1696 230" aria-label="Decorator stack: FileInputStream reads bytes, BufferedInputStream adds a buffer, InputStreamReader decodes bytes to chars with a charset, BufferedReader adds readLine">
+ <g font-size="24" text-anchor="middle">
+ <rect x="0" y="30" width="370" height="120" rx="16" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="185" y="80" font-weight="700" fill="#0F172A">FileInputStream</text><text x="185" y="118" fill="#334155">raw bytes from the OS</text>
+ <path d="M375 90 H425" stroke="#64748B" stroke-width="4"/><path d="M420 78 L442 90 L420 102 Z" fill="#64748B"/>
+ <rect x="448" y="30" width="370" height="120" rx="16" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="633" y="80" font-weight="700" fill="#0F172A">BufferedInputStream</text><text x="633" y="118" fill="#334155">reads 8 KB at a time</text>
+ <path d="M823 90 H873" stroke="#64748B" stroke-width="4"/><path d="M868 78 L890 90 L868 102 Z" fill="#64748B"/>
+ <rect x="896" y="30" width="370" height="120" rx="16" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/><text x="1081" y="80" font-weight="700" fill="#0F172A">InputStreamReader</text><text x="1081" y="118" fill="#115E59">bytes → chars (UTF-8)</text>
+ <path d="M1271 90 H1321" stroke="#64748B" stroke-width="4"/><path d="M1316 78 L1338 90 L1316 102 Z" fill="#64748B"/>
+ <rect x="1344" y="30" width="350" height="120" rx="16" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="1519" y="80" font-weight="700" fill="#0F172A">BufferedReader</text><text x="1519" y="118" fill="#334155">adds readLine()</text>
+ <text x="848" y="205" fill="#334155">Each wrapper adds one capability and delegates the rest: the Decorator pattern (the same idea as 1.1's ForwardingSet).</text>
+ </g>
+</svg>
+<div class="row">
+<div class="card t"><p class="k-l">BYTE STREAMS</p><p><code>InputStream</code> / <code>OutputStream</code>: images, zip files, network protocols, anything binary.</p></div>
+<div class="card t"><p class="k-l">CHARACTER STREAMS</p><p><code>Reader</code> / <code>Writer</code>: text. The bridge between the two always needs a <b>charset</b>.</p></div>
+<div class="card"><p class="k-l">IN PRACTICE</p><p><code>Files.newBufferedReader(path, UTF_8)</code> builds this whole stack for you in one call.</p></div>
+</div>
+<aside class="say"><p>Java's classic I/O has two families. Byte streams, InputStream and OutputStream, move raw bytes: images, zip files, network protocols, anything binary. Character streams, Reader and Writer, move text. To go from bytes to characters you always need a charset, which tells Java how bytes encode letters.</p><p>The classes are designed to be stacked. Look at the picture. FileInputStream reads raw bytes from the operating system. BufferedInputStream wraps it and reads eight kilobytes at a time. InputStreamReader wraps that and decodes bytes into characters using UTF-8. BufferedReader wraps that and adds readLine. Each wrapper adds one capability and delegates everything else to the object inside it. That's the Decorator pattern, the same idea as the ForwardingSet you wrote in 1.1.</p><p>In practice you rarely build the stack by hand. Files dot newBufferedReader with a path and UTF-8 gives you exactly this stack in one call, and closing the outer reader closes everything inside it.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">CLASSIC I/O</p><h2>Buffering: fewer trips to the operating system</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">Every unbuffered <code>read()</code> can be a <b>system call</b>: the CPU switches from your program into the kernel and back, which costs far more than copying a byte.</p>
+<p class="body">A buffer reads a large block (8 KB by default) in one call, then serves many small reads from memory. Writing works the same way in reverse, which is why you must <code>flush()</code> or close a writer, or the last block never reaches the file.</p>
+<pre class="code xs">
+try (BufferedReader in = Files.newBufferedReader(file, UTF_8)) {
+    for (String line; (line = in.readLine()) != null; ) {
+        process(line);        // one line in memory at a time
+    }
+}
+</pre>
+</div>
+<div class="col">
+<table style="font-size:25px">
+<tr><th>Reading a 100 MB file</th><th>System calls</th></tr>
+<tr><td>Unbuffered, 1 byte per <code>read()</code></td><td class="no">~100,000,000</td></tr>
+<tr><td>8 KB buffer</td><td class="ok">~12,800</td></tr>
+<tr><td>64 KB buffer</td><td class="ok">~1,600</td></tr>
+</table>
+<div class="call">This loop uses <b>constant memory</b> whatever the file size: only the buffer and one line live at a time. That's the shape of every large import in the lab.</div>
+</div>
+</div>
+<aside class="say"><p>Why does buffering matter so much? An unbuffered read can be a system call: the CPU leaves your program, enters the operating system kernel, does the read, and comes back. That round trip costs far more than copying a byte. Reading a hundred-megabyte file one byte at a time means about a hundred million system calls. With an eight-kilobyte buffer it's about twelve thousand eight hundred, and with sixty-four kilobytes about sixteen hundred. Same data, thousands of times fewer trips.</p><p>A buffer reads a big block in one call and then serves your small reads from memory. Writing works in reverse: data collects in the buffer and is written in blocks. That's why you must flush or close a writer, otherwise the last partial block never reaches the file. Try-with-resources handles that for you.</p><p>And look at the loop on the left. It reads one line, processes it, and forgets it. Only the buffer and the current line are in memory, so it uses constant memory whether the file is ten kilobytes or fifty gigabytes. That's the shape of every large import you'll write, including today's lab.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">CLASSIC I/O</p><h2>Charsets: bytes only become text with an encoding</h2></div>
+<div class="row">
+<div class="col">
+<p class="body">A charset maps characters to bytes. <b>UTF-8</b> uses 1 byte for ASCII and 2–4 bytes for everything else, so “zoë” is 4 bytes: <code>7A 6F C3 AB</code>.</p>
+<p class="body">Decode those bytes with the wrong charset, for example ISO-8859-1, and each byte becomes its own character: <b>“zoÃ«”</b>. That garbage is called mojibake, and once it's saved back, the original is lost.</p>
+<pre class="code xs">
+Files.readString(file, StandardCharsets.UTF_8);      // "zoë"
+Files.readString(file, StandardCharsets.ISO_8859_1); // "zoÃ«"
+</pre>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">JAVA 18: UTF-8 BY DEFAULT</p><p>Before Java 18, the default charset came from the operating system (often Windows-1252), so the same code behaved differently on a laptop and a Linux server. Since JEP 400 it's UTF-8 everywhere.</p></div>
+<div class="card am"><p class="k-l am">STILL: ALWAYS SAY IT</p><p>Pass the charset explicitly (<code>UTF_8</code>) to every reader, writer, <code>getBytes</code> and <code>new String(bytes, …)</code>. Data from partners, legacy systems and old CSV exports is often not UTF-8.</p></div>
+</div>
+</div>
+<aside class="say"><p>Text doesn't exist in a file; only bytes do. A charset is the rule that maps characters to bytes and back. UTF-8, the standard today, uses one byte for plain ASCII and two to four bytes for everything else. So “zoë” is four bytes: z, o, and two bytes for e with diaeresis.</p><p>Now decode those four bytes with the wrong charset, say ISO-8859-1, which treats every byte as one character. You get “zo”, then two strange characters: A with a tilde and a guillemet. That's called mojibake. And if that corrupted text is saved back, the original is gone for good. In the lab, a test reproduces exactly this.</p><p>An important history point: before Java 18, the default charset came from the operating system, often Windows-1252 on Windows, so the same code produced different results on a developer's laptop and on a Linux server. Since Java 18, JEP 400, the default is UTF-8 everywhere.</p><p>Still, always pass the charset explicitly, to every reader, writer, getBytes and new String from bytes. Files from partners, legacy systems and old spreadsheet exports are often not UTF-8, and an explicit charset documents what you expect.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">NIO.2</p><h2>Files and Path: the modern file API</h2></div>
+<div class="row">
+<pre class="code xs wide">
+Path dir  = Path.of("data", "imports");
+Path file = dir.resolve("bookings.csv");
+
+String small = Files.readString(file, UTF_8);   // whole file: small only
+Files.writeString(file, text, UTF_8);
+
+try (BufferedReader in = Files.newBufferedReader(file, UTF_8)) { ... }
+
+try (Stream&lt;String&gt; lines = Files.lines(file, UTF_8)) { ... }  // close!
+try (Stream&lt;Path&gt; all = Files.walk(dir)) { ... }              // close!
+
+Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE);
+long diff = Files.mismatch(a, b);              // -1 when identical
+</pre>
+<div class="col">
+<div class="card t"><p class="k-l">PATH, NOT FILE</p><p><code>File</code> returns <code>false</code> with no reason; <code>Files</code> throws precise exceptions like <code>NoSuchFileException</code>.</p></div>
+<div class="card am"><p class="k-l am">LAZY STREAMS HOLD THE FILE</p><p><code>lines</code>, <code>walk</code>, <code>list</code> keep a handle open until closed: leak them and you get “Too many open files”.</p></div>
+<div class="card"><p class="k-l">SAFE WRITES</p><p>Temp file, then <code>ATOMIC_MOVE</code>: no half-written files.</p></div>
+</div>
+</div>
+<aside class="say"><p>NIO dot 2, since Java 7, is the modern file API: Path for locations and the Files class for operations.</p><p>Path dot of builds a path in a platform-independent way, and resolve appends to it. For small files, readString and writeString do the whole job in one line. For large files, newBufferedReader gives you the streaming reader from the previous slides.</p><p>Why not the old java dot io dot File? Its methods, like delete or mkdirs, often just return false on failure without saying why. Files throws precise exceptions, like NoSuchFileException or AccessDeniedException, which you can log and handle.</p><p>One trap matters in production. Files dot lines, walk and list return lazy streams that keep a file handle open until the stream is closed. A stream doesn't close itself when it's consumed. If you forget try-with-resources, a long-running service leaks file handles until the operating system refuses with “Too many open files”.</p><p>And a pattern for safe writes: write to a temporary file, then move it into place with ATOMIC_MOVE. Readers then see either the old file or the complete new one, never a half-written file. Files dot mismatch, from Java 12, compares two files and returns minus one when they're identical; we use it in the lab.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">NIO.2</p><h2>Channels and buffers</h2></div>
+<div class="row">
+<div class="col">
+<svg width="820" height="300" viewBox="0 0 820 300" aria-label="ByteBuffer with position, limit and capacity markers; after reading data, flip sets limit to position and position to zero so the data can be drained">
+ <text x="0" y="30" font-size="24" font-weight="700" fill="#115E59">after channel.read(buf): writing mode</text>
+ <rect x="0" y="45" width="480" height="60" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><rect x="480" y="45" width="320" height="60" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <text x="240" y="83" font-size="22" text-anchor="middle" fill="#0F172A">data read</text>
+ <text x="480" y="132" font-size="22" text-anchor="middle" fill="#0F766E">position</text><text x="800" y="132" font-size="22" text-anchor="end" fill="#334155">limit = capacity</text>
+ <text x="0" y="190" font-size="24" font-weight="700" fill="#115E59">after buf.flip(): reading mode</text>
+ <rect x="0" y="205" width="480" height="60" fill="#FEF3C7" stroke="#B45309" stroke-width="2"/><rect x="480" y="205" width="320" height="60" fill="#F1F5F9" stroke="#94A3B8" stroke-width="2"/>
+ <text x="240" y="243" font-size="22" text-anchor="middle" fill="#0F172A">to be drained</text>
+ <text x="0" y="292" font-size="22" fill="#B45309">position = 0</text><text x="480" y="292" font-size="22" text-anchor="middle" fill="#B45309">limit</text>
+</svg>
+<pre class="code xs">
+while (ch.read(buf) != -1) {
+    buf.flip();                    // write → read
+    while (buf.hasRemaining()) use(buf.get());
+    buf.clear();                   // ready to fill again
+}
+</pre>
+</div>
+<div class="col">
+<div class="card t"><p class="k-l">CHANNEL</p><p>A two-way connection to a file or socket that reads into and writes from buffers. Sockets can be non-blocking with a <code>Selector</code>: the basis of Netty, and of WebFlux in Chapter 11.</p></div>
+<div class="card t"><p class="k-l">HEAP VS DIRECT BUFFER</p><p><code>allocate</code> lives on the Java heap. <code>allocateDirect</code> lives outside it, so the OS can do I/O into it without an extra copy. Direct buffers cost more to create: allocate once, reuse.</p></div>
+</div>
+</div>
+<aside class="say"><p>Under NIO there are channels and buffers. A channel is a connection to a file or a socket that reads into buffers and writes from them, and socket channels can be non-blocking, multiplexed by a Selector. That's the foundation of Netty, which powers Spring WebFlux in Chapter 11.</p><p>A ByteBuffer is a fixed-size block with three markers: capacity, its total size; position, where the next read or write happens; and limit, where the usable data ends. Look at the picture. After channel dot read, the buffer is in writing mode: the data runs from zero to position, and limit equals capacity. To consume the data you call flip, which sets limit to the current position and position back to zero. Now you drain the buffer from zero to limit. Then clear resets it for the next fill. Forgetting flip is the classic NIO bug: you read zero bytes, or garbage.</p><p>Buffers come in two kinds. A heap buffer, from allocate, is a normal Java array. A direct buffer, from allocateDirect, lives outside the Java heap, so the operating system can read or write it without copying through an intermediate buffer. Direct buffers are more expensive to create, so allocate them once and reuse them, as the loop does.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">NIO.2</p><h2>Memory-mapped files and zero-copy</h2></div>
+<div class="row">
+<div class="card t"><h3>Memory-mapped files</h3><p><code>channel.map(READ_ONLY, pos, len)</code> makes the file appear as memory. The OS loads pages on demand from its page cache; there are no <code>read()</code> calls in your code.</p><p>Great for large files read randomly or repeatedly. Limits: one mapping is at most 2 GB, and the mapping is released only when the buffer is garbage collected.</p></div>
+<div class="card am"><h3>Zero-copy transfer</h3><p><code>FileChannel.transferTo(socket)</code> asks the OS to send file bytes straight to the network card (<code>sendfile</code> on Linux), without copying them into Java at all.</p><p>This is a key reason <b>Kafka</b> serves consumers so fast: log segments go from disk cache to socket with almost no CPU. <code>InputStream.transferTo</code> is the simple stream-level copy.</p></div>
+</div>
+<div class="call">Order of preference for a big file: a buffered streaming reader first; channels or mapping only when profiling shows I/O is the bottleneck.</div>
+<aside class="say"><p>Two advanced techniques worth knowing for interviews.</p><p>Memory-mapped files. FileChannel dot map makes a file appear as a region of memory. Your code reads it like a buffer, while the operating system loads pages on demand from its page cache. There are no read calls in your code at all. It's excellent for large files that you read randomly or repeatedly, like an index. Two limits: a single mapping can't exceed two gigabytes, which is why the lab maps a big file in chunks, and the mapping is only released when the buffer object is garbage collected, which makes deleting the file on Windows tricky.</p><p>Zero-copy transfer. FileChannel dot transferTo with a socket as the target asks the operating system to send the file bytes straight to the network card, using sendfile on Linux, without ever copying them into Java memory. That's one of the main reasons Kafka can serve so many consumers so fast: log segments go from the disk cache to the socket with almost no CPU. At the stream level, InputStream dot transferTo, from Java 9, is the simple way to copy one stream to another.</p><p>But keep the order of preference: a buffered streaming reader first, and channels or mapping only when profiling shows that I/O really is your bottleneck.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">OBJECTS AS BYTES</p><h2>Java serialization: convenient and dangerous</h2></div>
+<div class="row">
+<div class="col">
+<p class="body"><code>ObjectOutputStream</code> writes an object graph, including class names, as bytes; <code>ObjectInputStream</code> rebuilds it, <b>creating any class named in the stream</b> that's on the classpath.</p>
+<div class="card rd"><p class="k-l rd">THE RISKS</p><ul>
+<li><b>Gadget chains:</b> crafted bytes chain methods of ordinary library classes during deserialization into remote code execution (Apache Commons Collections, 2015).</li>
+<li>Objects are created <b>without your constructor</b>, bypassing validation.</li>
+<li>Fragile versioning via <code>serialVersionUID</code>.</li>
+</ul></div>
+</div>
+<div class="col">
+<pre class="code xs">
+var filter = ObjectInputFilter.Config.createFilter(
+    "course.s1_8.SafeDeserialization$Snapshot;"
+  + "java.lang.*;!*");          // allow-list, reject rest
+in.setObjectInputFilter(filter);
+</pre>
+<div class="call"><b>Rule:</b> never deserialize Java-serialized data from outside your trust boundary. For data that crosses services or is stored, use <b>JSON</b>, <b>Protobuf</b> or <b>Avro</b> (Chapter 12). If legacy code must deserialize, add an allow-list filter.</div>
+<p class="sm">Records deserialize through their canonical constructor, so their validation does run.</p>
+</div>
+</div>
+<aside class="say"><p>Java has built-in serialization: ObjectOutputStream turns an object graph into bytes, class names included, and ObjectInputStream rebuilds it. It's convenient, and it's one of the biggest security problems in Java's history.</p><p>The core problem: deserialization creates instances of any class named in the byte stream, as long as it's on the classpath. Attackers discovered gadget chains: crafted bytes that, while being deserialized, chain together methods of ordinary library classes until they execute arbitrary commands. The famous case in 2015 used Apache Commons Collections, which was on the classpath of countless servers, and it led to remote code execution in many products.</p><p>There are more problems. Deserialized objects are created without calling your constructor, so your validation is bypassed. And versioning through serialVersionUID is fragile.</p><p>If legacy code must deserialize, Java 9 added ObjectInputFilter. An allow-list filter like this one accepts only the classes you name and rejects everything else. In the lab, a test shows a HashMap being rejected. One nice detail: records are deserialized through their canonical constructor, so their validation does run.</p><p>But the real rule is simple. Never deserialize Java-serialized data from outside your trust boundary. For data that crosses services or is stored, use JSON, Protobuf or Avro, which we'll cover with Kafka in Chapter 12.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">OBJECTS AS BYTES</p><h2>JSON with Jackson</h2></div>
+<div class="row">
+<pre class="code xs wide">
+// Jackson 3 (Spring Boot 4): package tools.jackson.databind
+JsonMapper mapper = JsonMapper.builder()
+        .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+        .build();                       // immutable, thread-safe
+
+String json = mapper.writeValueAsString(booking);   // record → JSON
+BookingRecord back = mapper.readValue(json, BookingRecord.class);
+
+List&lt;BookingRecord&gt; list = mapper.readValue(jsonArray,
+        new TypeReference&lt;List&lt;BookingRecord&gt;&gt;() {});  // 1.4!
+</pre>
+<div class="col">
+<div class="card t"><p class="k-l">ONE MAPPER, SHARED</p><p>Expensive to build, thread-safe to use. Build once; in Spring, inject it.</p></div>
+<div class="card t"><p class="k-l">RECORDS AND DATES</p><p>Records map through their components; <code>java.time</code> works out of the box.</p></div>
+<div class="card am"><p class="k-l am">UNKNOWN FIELDS</p><p>Failing on them breaks consumers when a producer adds a field. Be a tolerant reader.</p></div>
+</div>
+</div>
+<aside class="say"><p>In practice, objects become bytes as JSON, and in the Java world that means Jackson. Spring Boot 4 moved to Jackson 3, which lives in a new package, tools dot jackson, and builds mappers through an immutable builder, like JsonMapper dot builder. Its exceptions are unchecked, matching yesterday's advice.</p><p>Writing an object is writeValueAsString; reading is readValue with the target class. For a generic type like a list of BookingRecord you pass a TypeReference, the super type token from 1.4. Now you see why it exists.</p><p>Three practical points. Creating a mapper is expensive, because it builds and caches serializers, while using one is thread-safe. So build it once and share it; in Spring you inject the auto-configured mapper, so your global settings apply everywhere.</p><p>Records map naturally through their components, and java dot time types like Instant and LocalDate are supported out of the box in Jackson 3.</p><p>And unknown properties: failing on unknown fields catches typos, but between services it means that when a producer adds a new field, every older consumer breaks. Being a tolerant reader, ignoring unknown fields, is usually the right default between services. We'll come back to schema evolution with Kafka.</p></aside>
+</section>
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SUMMARY</p><h2>What to say in an interview</h2></div>
+<div class="g2">
+<div class="card"><p>Byte streams for binary, readers for text; decorators stack capabilities; the byte-to-char bridge always needs a charset.</p></div>
+<div class="card"><p>Buffering turns millions of system calls into thousands; a streaming read loop uses constant memory for any file size.</p></div>
+<div class="card"><p>UTF-8 is the default since Java 18, but always pass the charset; the wrong one produces mojibake.</p></div>
+<div class="card"><p>Use <code>Files</code>/<code>Path</code>; close <code>Files.lines</code>, <code>walk</code> and <code>list</code>; write to a temp file and move atomically.</p></div>
+<div class="card"><p>Buffers: <code>flip</code> to read, <code>clear</code> to refill. Mapping and zero-copy <code>transferTo</code> only when I/O is the proven bottleneck.</p></div>
+<div class="card"><p>Never deserialize untrusted Java-serialized data; allow-list with <code>ObjectInputFilter</code>; use JSON/Protobuf/Avro and one shared Jackson mapper.</p></div>
+</div>
+<aside class="say"><p>Here's what to say in an interview. Byte streams are for binary data and readers for text; decorators stack capabilities like buffering and decoding; and the bridge from bytes to characters always needs a charset.</p><p>Buffering turns millions of system calls into thousands, and a streaming read loop processes a file of any size in constant memory.</p><p>UTF-8 has been the default since Java 18, but always pass the charset explicitly, because the wrong one produces mojibake.</p><p>Use Files and Path, close the lazy streams from lines, walk and list, and write to a temporary file then move it atomically.</p><p>With buffers, flip to read and clear to refill, and reach for memory mapping and zero-copy only when I/O is the proven bottleneck.</p><p>And never deserialize untrusted Java-serialized data: allow-list with ObjectInputFilter if you must, and otherwise use JSON, Protobuf or Avro, with one shared Jackson mapper. Now open the lab: you'll import a CSV of any size with constant memory and measure it.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= LAB ======================= -->
+<div class="tab" data-tab="lab" data-label="Lab" data-next="Self-check">
+<div class="prose">
+<h3>Lab 1.8 — Import a CSV of any size with constant memory</h3>
+<p>You will generate a large bookings CSV, import it three ways and compare their memory behaviour, reproduce a charset bug, count lines with channels and memory mapping, and lock down deserialization with an allow-list. Package: <code>course.s1_8</code>. Time: 60–90 minutes.</p>
+<table><tr><th>You will build</th><th>It proves</th></tr>
+<tr><td><code>CsvGenerator</code></td><td>Buffered writing of millions of lines with flat memory.</td></tr>
+<tr><td><code>CsvImporter</code> (3 ways)</td><td>Streaming is O(1) memory; <code>readAllLines</code> is O(file).</td></tr>
+<tr><td><code>NioTools</code></td><td>Channel + buffer loop, memory mapping, <code>transferTo</code>.</td></tr>
+<tr><td><code>SafeDeserialization</code></td><td>Allow-list filtering stops unexpected classes.</td></tr>
+<tr><td><code>ImportBenchmark</code></td><td>Real numbers: throughput, heap use, and an <code>OutOfMemoryError</code> on purpose.</td></tr></table>
+
+<div class="step"><b>1</b><h3>Generate the data</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_8/CsvGenerator.java">package course.s1_8;
+
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Random;
+
+/** Writes a large bookings CSV without holding it in memory: one buffered line at a time. */
+public final class CsvGenerator {
+    private CsvGenerator() {}
+
+    public static final String HEADER = "id,resource,customer,date,minutes,price";
+
+    public static void write(Path file, long rows, long seed) throws IOException {
+        Random rnd = new Random(seed);
+        String[] resources = {"court-1", "court-2", "studio", "room-a"};
+        String[] customers = {"ann", "bo", "cy", "dee", "ed", "fay", "zoë"};   // one non-ASCII name on purpose
+        try (BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            out.write(HEADER);
+            out.newLine();
+            for (long i = 0; i &lt; rows; i++) {
+                out.write("b" + i + ',' + resources[rnd.nextInt(4)] + ',' + customers[rnd.nextInt(7)]
+                        + ",2026-12-" + (10 + rnd.nextInt(18)) + ',' + 30 * (1 + rnd.nextInt(4))
+                        + ',' + (10 + rnd.nextInt(91)) + ".00");
+                out.newLine();
+            }
+        }
+    }
+}</pre>
+<div class="why"><b>Why “zoë” is in the data:</b> one non-ASCII customer name makes charset mistakes visible. With only ASCII data, UTF-8 and ISO-8859-1 give identical results and the bug hides until real customer names arrive.</div>
+
+<div class="step"><b>2</b><h3>Import it three ways</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_8/CsvImporter.java">package course.s1_8;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+
+/** Three ways to import the same CSV, with very different memory behaviour. */
+public final class CsvImporter {
+    private CsvImporter() {}
+
+    public record ImportStats(long rows, long badRows, BigDecimal revenue) {
+        ImportStats add(BigDecimal price) { return new ImportStats(rows + 1, badRows, revenue.add(price)); }
+        ImportStats bad() { return new ImportStats(rows, badRows + 1, revenue); }
+    }
+
+    /** STREAMING: memory stays flat no matter how big the file is. */
+    public static ImportStats importStreaming(Path file) throws IOException {
+        long rows = 0, bad = 0;
+        BigDecimal revenue = BigDecimal.ZERO;
+        try (BufferedReader in = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            in.readLine();                                  // skip the header
+            for (String line; (line = in.readLine()) != null; ) {
+                String[] f = line.split(",", -1);
+                if (f.length != 6) { bad++; continue; }
+                try {
+                    revenue = revenue.add(new BigDecimal(f[5]));
+                    rows++;
+                } catch (NumberFormatException e) {
+                    bad++;
+                }
+            }
+        }
+        return new ImportStats(rows, bad, revenue);
+    }
+
+    /** STREAMING with Files.lines: lazy too, but the Stream MUST be closed (it holds the file open). */
+    public static ImportStats importWithFilesLines(Path file) throws IOException {
+        try (Stream&lt;String&gt; lines = Files.lines(file, StandardCharsets.UTF_8)) {
+            return lines.skip(1)
+                    .map(l -&gt; l.split(",", -1))
+                    .reduce(new ImportStats(0, 0, BigDecimal.ZERO),
+                            (s, f) -&gt; f.length == 6 ? s.add(new BigDecimal(f[5])) : s.bad(),
+                            (a, b) -&gt; new ImportStats(a.rows() + b.rows(), a.badRows() + b.badRows(),
+                                    a.revenue().add(b.revenue())));
+        } catch (UncheckedIOException e) {
+            throw e.getCause();          // Files.lines wraps read errors; unwrap for callers
+        }
+    }
+
+    /** ALL AT ONCE: simple, but needs memory for every line of the file. Fine for small files only. */
+    public static long countWithReadAllLines(Path file) throws IOException {
+        List&lt;String&gt; all = Files.readAllLines(file, StandardCharsets.UTF_8);
+        return all.size() - 1;
+    }
+}</pre>
+<div class="why"><b>Why <code>split(",", -1)</code>:</b> the <code>-1</code> limit keeps trailing empty fields, so a row like <code>b1,court-1,ann,2026-12-20,60,</code> has 6 fields (one empty) and is rejected as bad, instead of silently having 5.</div>
+<div class="why"><b>Why bad rows are counted, not thrown:</b> in a batch import, one malformed line shouldn't abort a million good ones. Expected outcomes are values (1.7). A real import would also write the bad lines to a reject file for review.</div>
+
+<div class="step"><b>3</b><h3>NIO: channels, mapping, transfer</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_8/NioTools.java">package course.s1_8;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+
+/** Lower-level NIO: channels, buffers and memory-mapped files. */
+public final class NioTools {
+    private NioTools() {}
+
+    /** Reads through a channel into one reusable buffer: fill, flip, drain, clear. */
+    public static long countNewlinesWithChannel(Path file) throws IOException {
+        long count = 0;
+        ByteBuffer buf = ByteBuffer.allocateDirect(64 * 1024);    // off-heap, good for I/O
+        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
+            while (ch.read(buf) != -1) {
+                buf.flip();                                       // switch from writing to reading
+                while (buf.hasRemaining()) if (buf.get() == '\n') count++;
+                buf.clear();                                      // ready to be filled again
+            }
+        }
+        return count;
+    }
+
+    /** Maps the file into memory: the OS pages it in on demand, no read() calls. */
+    public static long countNewlinesMapped(Path file) throws IOException {
+        long count = 0;
+        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ)) {
+            long size = ch.size(), pos = 0;
+            while (pos &lt; size) {                                  // a single mapping is limited to 2 GB
+                long len = Math.min(size - pos, Integer.MAX_VALUE);
+                MappedByteBuffer map = ch.map(FileChannel.MapMode.READ_ONLY, pos, len);
+                while (map.hasRemaining()) if (map.get() == '\n') count++;
+                pos += len;
+            }
+        }
+        return count;
+    }
+
+    /** Stream copy in one call: InputStream.transferTo (Java 9). */
+    public static long copy(Path from, Path to) throws IOException {
+        try (InputStream in = Files.newInputStream(from);
+             OutputStream out = Files.newOutputStream(to)) {
+            return in.transferTo(out);
+        }
+    }
+}</pre>
+<div class="warn"><b>Try it:</b> delete <code>buf.flip()</code> in <code>countNewlinesWithChannel</code> and run its test. The count is wrong (usually 0): without <code>flip</code> you read the empty part of the buffer. Put it back.</div>
+
+<div class="step"><b>4</b><h3>Allow-listed deserialization</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_8/SafeDeserialization.java">package course.s1_8;
+
+import java.io.*;
+
+/**
+ * Java serialization reconstructs ANY class named in the byte stream, which is
+ * how "gadget chain" attacks work. If you must deserialize, allow-list classes
+ * with an ObjectInputFilter. Better: use JSON or Protobuf for data you receive.
+ */
+public final class SafeDeserialization {
+    private SafeDeserialization() {}
+
+    public record Snapshot(String bookingId, int guests) implements Serializable {}
+
+    public static byte[] serialize(Serializable value) throws IOException {
+        var bytes = new ByteArrayOutputStream();
+        try (var out = new ObjectOutputStream(bytes)) {
+            out.writeObject(value);
+        }
+        return bytes.toByteArray();
+    }
+
+    /** Only Snapshot (and java.lang basics it needs) may be created; everything else is rejected. */
+    public static Snapshot deserializeSnapshot(byte[] data) throws IOException, ClassNotFoundException {
+        ObjectInputFilter onlySnapshots = ObjectInputFilter.Config.createFilter(
+                "course.s1_8.SafeDeserialization$Snapshot;java.lang.*;!*");
+        try (var in = new ObjectInputStream(new ByteArrayInputStream(data))) {
+            in.setObjectInputFilter(onlySnapshots);
+            return (Snapshot) in.readObject();
+        }
+    }
+}</pre>
+
+<div class="step"><b>5</b><h3>Tests</h3></div>
+<pre class="code" data-file="src/test/java/course/s1_8/IoTest.java">package course.s1_8;
+
+import org.junit.jupiter.api.Test;
+
+import java.io.IOException;
+import java.io.InvalidClassException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class IoTest {
+
+    static Path tempDir() throws IOException { return Files.createTempDirectory("lab18"); }
+
+    @Test
+    void allThreeImportsAgree() throws IOException {
+        Path file = tempDir().resolve("bookings.csv");
+        CsvGenerator.write(file, 100_000, 42);
+        var streaming = CsvImporter.importStreaming(file);
+        assertEquals(100_000, streaming.rows());
+        assertEquals(0, streaming.badRows());
+        assertEquals(streaming, CsvImporter.importWithFilesLines(file));
+        assertEquals(100_000, CsvImporter.countWithReadAllLines(file));
+    }
+
+    @Test
+    void badRowsAreCountedNotFatal() throws IOException {
+        Path file = tempDir().resolve("dirty.csv");
+        Files.write(file, List.of(CsvGenerator.HEADER, "b1,court-1,ann,2026-12-20,60,40.00",
+                "broken line", "b2,studio,bo,2026-12-21,30,abc"), StandardCharsets.UTF_8);
+        var stats = CsvImporter.importStreaming(file);
+        assertEquals(1, stats.rows());
+        assertEquals(2, stats.badRows());
+        assertEquals(new BigDecimal("40.00"), stats.revenue());
+    }
+
+    @Test
+    void wrongCharsetCorruptsText() throws IOException {
+        Path file = tempDir().resolve("names.txt");
+        Files.writeString(file, "zoë", StandardCharsets.UTF_8);
+        assertEquals("zoë", Files.readString(file, StandardCharsets.UTF_8));
+        assertEquals("zoÃ«", Files.readString(file, StandardCharsets.ISO_8859_1));   // mojibake
+        assertEquals(4, Files.size(file));                                           // ë is 2 bytes in UTF-8
+    }
+
+    @Test
+    void channelAndMappedCountsMatch() throws IOException {
+        Path file = tempDir().resolve("b.csv");
+        CsvGenerator.write(file, 25_000, 1);
+        assertEquals(25_001, NioTools.countNewlinesWithChannel(file));   // header + rows
+        assertEquals(25_001, NioTools.countNewlinesMapped(file));
+        Path copy = file.resolveSibling("copy.csv");
+        assertEquals(Files.size(file), NioTools.copy(file, copy));
+        assertEquals(-1L, Files.mismatch(file, copy));                     // identical content
+    }
+
+    @Test
+    void missingFileIsAClearException() {
+        assertThrows(NoSuchFileException.class, () -&gt; CsvImporter.importStreaming(Path.of("nope.csv")));
+    }
+
+    @Test
+    void deserializationIsAllowListed() throws Exception {
+        var snap = new SafeDeserialization.Snapshot("b1", 3);
+        assertEquals(snap, SafeDeserialization.deserializeSnapshot(SafeDeserialization.serialize(snap)));
+
+        byte[] unexpected = SafeDeserialization.serialize(new HashMap&lt;&gt;(java.util.Map.of("k", "v")));
+        assertThrows(InvalidClassException.class, () -&gt; SafeDeserialization.deserializeSnapshot(unexpected));
+    }
+}</pre>
+<p>Run them:</p>
+<pre class="code" data-lang="sh">mvn test
+# Expected on JDK 25: Tests run: 74 + your own extra tests, Failures: 0  (6 new from 1.8)</pre>
+
+<div class="step"><b>6</b><h3>Measure memory on a really big file</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_8/ImportBenchmark.java">package course.s1_8;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Run from the IDE or the command line to see memory behaviour on a big file:
+ *   java -Xmx64m -cp target/classes course.s1_8.ImportBenchmark 10000000
+ * (10 million rows is roughly 500 MB of CSV.)
+ */
+public final class ImportBenchmark {
+    public static void main(String[] args) throws Exception {
+        long rows = args.length &gt; 0 ? Long.parseLong(args[0]) : 1_000_000;
+        Path file = Path.of("target", "bookings-" + rows + ".csv");
+        if (Files.notExists(file)) {
+            long t0 = System.nanoTime();
+            CsvGenerator.write(file, rows, 42);
+            System.out.printf("generated %,d rows, %,d MB in %d ms%n", rows,
+                    Files.size(file) &gt;&gt; 20, (System.nanoTime() - t0) / 1_000_000);
+        }
+        long t0 = System.nanoTime();
+        var stats = CsvImporter.importStreaming(file);
+        long ms = (System.nanoTime() - t0) / 1_000_000;
+        var rt = Runtime.getRuntime();
+        System.out.printf("streaming: %,d rows, revenue %s, %d ms, %.0f MB/s, heap used %d MB of max %d MB%n",
+                stats.rows(), stats.revenue(), ms, (Files.size(file) / 1e6) / (ms / 1000.0),
+                (rt.totalMemory() - rt.freeMemory()) &gt;&gt; 20, rt.maxMemory() &gt;&gt; 20);
+
+        System.out.println("now readAllLines (expect OutOfMemoryError with -Xmx64m on a big file)...");
+        System.out.println("rows: " + CsvImporter.countWithReadAllLines(file));
+    }
+}</pre>
+<pre class="code" data-lang="sh">mvn -q compile
+java -Xmx64m -cp target/classes course.s1_8.ImportBenchmark 10000000
+# 1) generates ~500 MB once (then reuses it)
+# 2) streaming import: note rows, MB/s and "heap used" — far below 64 MB
+# 3) readAllLines: java.lang.OutOfMemoryError: Java heap space</pre>
+<div class="why"><b>What you should see:</b> the streaming import finishes with a heap of a few MB inside a 64 MB limit, while <code>readAllLines</code> dies trying to hold 10 million strings. Write down your MB/s number: you'll compare it with a profiler in Section 3.5.</div>
+
+<div class="done"><h4>Done when</h4><ul>
+<li>All tests pass, and you've seen the <code>flip()</code> failure from step 3.</li>
+<li>You ran the benchmark and saw both the flat heap and the <code>OutOfMemoryError</code>.</li>
+<li>You can explain why “zoë” is 4 bytes and what ISO-8859-1 does to it.</li></ul></div>
+<h3>Stretch tasks</h3>
+<ul>
+<li>Make the importer write rejected lines to <code>rejects.csv</code> next to the input, using a temp file and <code>ATOMIC_MOVE</code> at the end.</li>
+<li>Rerun the benchmark with <code>-Xmx16m</code>. Does streaming still work? Why?</li>
+<li>Change the buffer in <code>countNewlinesWithChannel</code> to 4 KB, 64 KB and 1 MB and time each on the 500 MB file. Explain where the gains stop.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================= SELF-CHECK ======================= -->
+<div class="tab" data-tab="check" data-label="Self-check">
+<p class="intro">Answer each question out loud first, then open the model answer.</p>
+<details class="qa"><summary>What is the difference between InputStream and Reader?</summary><div><p><code>InputStream</code> reads bytes; <code>Reader</code> reads characters. Converting bytes to characters needs a charset, done by <code>InputStreamReader</code> (and <code>OutputStreamWriter</code> the other way). Use streams for binary data and readers/writers for text.</p></div></details>
+<details class="qa"><summary>Why is buffering important?</summary><div><p>Unbuffered reads and writes can each be a system call, which is expensive relative to copying memory. A buffer moves data in large blocks (8 KB by default), cutting system calls by orders of magnitude. Buffered writers must be flushed or closed or the last block is lost.</p></div></details>
+<details class="qa"><summary>How do you process a file larger than the available memory?</summary><div><p>Stream it: read line by line (or in chunks) with a buffered reader inside try-with-resources, process each record and keep only aggregates, so memory stays constant. Avoid <code>readAllLines</code>/<code>readString</code>, which load the whole file. For huge files read randomly, consider memory mapping in chunks.</p></div></details>
+<details class="qa"><summary>What is mojibake and how do you prevent it?</summary><div><p>Garbled text from decoding bytes with a different charset than they were encoded with, such as UTF-8 bytes read as ISO-8859-1 (“zoë” → “zoÃ«”). Prevent it by passing an explicit charset everywhere text crosses a byte boundary; since Java 18 the default is UTF-8, but external data may not be.</p></div></details>
+<details class="qa"><summary>Which Files methods must be closed and why?</summary><div><p><code>Files.lines</code>, <code>Files.walk</code>, <code>Files.list</code> and <code>Files.newDirectoryStream</code> return lazy streams that keep a file or directory handle open until closed. Consuming the stream doesn't close it; leaking them exhausts file descriptors (“Too many open files”). Use try-with-resources.</p></div></details>
+<details class="qa"><summary>Explain position, limit, capacity and flip in a ByteBuffer.</summary><div><p>Capacity is the buffer size; position is where the next get/put happens; limit is the end of usable data. After writing into the buffer (e.g. <code>channel.read</code>), <code>flip()</code> sets limit to position and position to 0 so you can read what was written; <code>clear()</code> resets for the next fill; <code>compact()</code> keeps unread data.</p></div></details>
+<details class="qa"><summary>What are memory-mapped files and zero-copy, and where are they used?</summary><div><p>Mapping (<code>FileChannel.map</code>) exposes a file as memory backed by the OS page cache, loaded on demand: good for large or randomly accessed files; each mapping is limited to 2 GB. Zero-copy (<code>transferTo</code>, Linux <code>sendfile</code>) moves file bytes to a socket without copying through user space; Kafka uses it to serve consumers efficiently.</p></div></details>
+<details class="qa"><summary>Why is Java deserialization dangerous?</summary><div><p>It instantiates any class named in the byte stream that's on the classpath, so crafted input can trigger “gadget chains” in library classes and achieve remote code execution. It also bypasses constructors and validation. Never deserialize untrusted data; if you must, use an <code>ObjectInputFilter</code> allow-list; prefer JSON, Protobuf or Avro.</p></div></details>
+<details class="qa"><summary>How should an ObjectMapper be used in a service?</summary><div><p>Create one and share it: it's expensive to build and thread-safe to use. In Spring inject the auto-configured mapper so global settings apply. Use <code>TypeReference</code> for generic types, and configure unknown-property handling deliberately (tolerant reader between services). Spring Boot 4 uses Jackson 3 (<code>tools.jackson</code>, immutable builder-configured mappers, unchecked exceptions).</p></div></details>
+<details class="qa"><summary>How do you write a file safely so readers never see partial content?</summary><div><p>Write the full content to a temporary file in the same directory (same filesystem), flush and close it, then <code>Files.move(tmp, target, ATOMIC_MOVE)</code>. Readers see either the old or the new file, never a half-written one.</p></div></details>
+</div>
+</article>

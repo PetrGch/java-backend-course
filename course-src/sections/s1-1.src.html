@@ -1,0 +1,401 @@
+<article class="sec" data-id="1.1" data-title="Language model and OOP">
+<div class="crumb"><a href="#home">Course map</a> › Chapter 1 · Modern Java Core</div>
+<h1 class="sec-title">1.1 Language model and OOP</h1>
+<div class="sec-meta"><span>Recap video 3 min</span><span>Theory video 13 min</span><span>Lab 60–90 min</span><span>Self-check 10 questions</span></div>
+<div class="goals"><h3>After this section you can explain</h3><ul>
+<li>What the JDK, JRE and JVM are, and what happens between <code>javac</code> and a running program.</li>
+<li>Why Java is always pass-by-value, even for objects, and prove it with code.</li>
+<li>How polymorphism really dispatches calls, and why fields and static methods are not polymorphic.</li>
+<li>Why composition usually beats inheritance (the fragile base class problem), with a concrete bug.</li>
+<li>When to choose an interface or an abstract class, and how the nested class kinds differ.</li>
+<li>The exact order of class and object initialization, and the constructor trap that follows from it.</li></ul></div>
+
+<!-- ======================= RECAP ======================= -->
+<div class="tab" data-tab="recap" data-label="Recap" data-next="Theory">
+<p class="intro">This is the first lesson, so the recap sets up the course: how each section works, what you will build, and why a senior interview still starts with Java basics.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">COURSE KICKOFF</p><h1>Senior Java Backend preparation</h1></div>
+<p class="lead" style="max-width:1400px">The goal is to be interview-ready for senior backend roles: to explain how Java, Spring, data stores, messaging and the cloud work inside, and to prove it with code you built yourself.</p>
+<div class="g4" style="margin-top:20px">
+<div class="card t"><p class="k-l">1 · RECAP</p><p>A short video that refreshes the previous lesson before new material starts.</p></div>
+<div class="card t"><p class="k-l">2 · THEORY</p><p>The main video: slides that read on their own, plus the full transcript below.</p></div>
+<div class="card am"><p class="k-l am">3 · LAB</p><p>A written, step-by-step build on your laptop, with the reason for every step.</p></div>
+<div class="card vi"><p class="k-l vi">4 · SELF-CHECK</p><p>Interview questions you answer out loud before opening the model answer.</p></div>
+</div>
+<aside class="say"><p>Welcome to the course. The goal is simple: get you interview-ready for senior Java backend roles. That means you can explain how things work on the inside, not just which annotation to put where, and you can back every claim with code you wrote yourself.</p><p>Every section has the same four parts. A short recap video that refreshes the previous lesson. The main theory video, where every slide is written so you can read it on its own, with the full transcript underneath. A lab you build on your laptop, written step by step, with the reason for each step. And a self-check: interview questions you answer out loud first, and only then open the model answer.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">HOW THE LABS FIT TOGETHER</p><h2>One labs project now, one capstone system later</h2></div>
+<div class="row">
+<div class="card t"><h3>java-course-labs</h3><p>A single Maven project with one package per section, such as <code>course.s1_1</code>. Each lab adds production code and JUnit tests. Tests are the proof that a lab is done.</p><p>Chapters 1–5 live here: Java core, concurrency, JVM, tooling and testing.</p></div>
+<div class="card am"><h3>Capstone: booking and payments</h3><p>From Chapter 6 on, labs grow one realistic system: catalog, booking, payment and notification services, with Kafka, Redis, security, Kubernetes and AWS.</p><p>It gives you real stories for interviews: races you fixed, payments that must not run twice.</p></div>
+</div>
+<p class="sm">Baseline: JDK 25, Maven, IntelliJ IDEA, JUnit 6. Install them before the 1.1 lab.</p>
+<aside class="say"><p>Labs live in two places. For the first five chapters, everything goes into one Maven project called java-course-labs, with one package per section. Each lab adds production code plus JUnit tests, and the tests are how you know the lab is finished.</p><p>From Chapter 6, Spring, the labs start growing one realistic system: a booking and payments platform. It has the problems interviewers love: two people booking the same slot at the same time, a payment that must never run twice, notifications that have to survive failures. By the end you will have your own stories for every one of those topics. Before the first lab, install JDK 25, Maven and IntelliJ IDEA.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">CHAPTER 1</p><h2>Why a senior interview still starts with Java basics</h2></div>
+<p class="body" style="max-width:1560px">Interviewers use the basics as a fast filter. A mid-level answer recites a definition. A senior answer explains the mechanism, names the trade-off and gives a production consequence.</p>
+<table><tr><th style="width:30%">Question</th><th>Mid-level answer</th><th>Senior answer</th></tr>
+<tr><td>Is Java pass-by-reference?</td><td>“Objects are by reference.”</td><td>Always by value; the value of an object variable is a reference. Shows a reassignment that has no effect on the caller.</td></tr>
+<tr><td>Inheritance or composition?</td><td>“Prefer composition.”</td><td>Explains the fragile base class problem with a real double-counting bug, and when inheritance is still right.</td></tr>
+</table>
+<aside class="say"><p>Why start with basics if you are preparing for senior roles? Because interviewers use them as a fast filter. Almost every candidate knows the definitions. What separates a senior answer is the mechanism, the trade-off, and a consequence in production.</p><p>Take “is Java pass-by-reference?”. A mid-level answer says objects are passed by reference. A senior answer says Java is always pass-by-value, that the value of an object variable is a reference, and shows a method that reassigns its parameter with no effect on the caller. Or take inheritance versus composition: everyone says “prefer composition”. A senior shows the bug that inheritance causes and explains when inheritance is still the right tool. That is the level this chapter aims for.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">TODAY · SECTION 1.1</p><h2>Today's plan: Language model and OOP</h2></div>
+<div class="g3">
+<div class="card t"><p class="k-l">THEORY VIDEO · 13 MIN</p><ul><li>From javac to a running JVM</li><li>Pass-by-value, proven</li><li>How calls are dispatched</li><li>Composition over inheritance</li><li>Initialization order</li></ul></div>
+<div class="card am"><p class="k-l">LAB · 60–90 MIN</p><ul><li>Set up <code>java-course-labs</code></li><li>Reproduce the fragile base class bug</li><li>Fix it with a forwarding wrapper</li><li>Done: 7 tests pass</li></ul></div>
+<div class="card vi"><p class="k-l">SELF-CHECK · ~20 MIN</p><ul><li>10 interview questions</li><li>Answer out loud first</li><li>Then open the model answer</li><li>Misses go on your gaps list</li></ul></div>
+</div>
+<p class="call">Order: <b>theory video → lab → self-check</b>. About 1 h 33 min to 2 h 08 min in total.</p>
+<aside class="say"><p>Here's today's plan. The theory video, about thirteen minutes, covers what happens between javac and a running program, why Java is always pass-by-value, how method calls are dispatched, why composition usually beats inheritance, and the exact order of initialization. Then the lab: you set up the java-course-labs project you'll use for the whole course, reproduce the fragile base class bug, and fix it with a forwarding wrapper. You're done when all seven tests pass and you can explain the bug without looking. Finish with the ten self-check questions, out loud. Let's start.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= THEORY ======================= -->
+<div class="tab" data-tab="theory" data-label="Theory" data-next="Lab">
+<p class="intro">Play the video lecture. The slide under it follows the voice, so you can read along or pause on a slide. The folded transcript holds everything the teacher says, including the details that are not on the slides.</p>
+<div class="deck">
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SECTION 1.1 · MODERN JAVA CORE</p><h1>Language model and OOP</h1></div>
+<p class="lead" style="max-width:1450px">How Java code becomes a running program, how arguments really travel into methods, and how to use objects and inheritance without the traps that show up in production code and in interviews.</p>
+<div class="g3" style="margin-top:16px">
+<div class="card t"><h3>The platform</h3><p>JDK, JRE, JVM, bytecode, JIT; pass-by-value.</p></div>
+<div class="card t"><h3>Objects</h3><p>The four pillars, dynamic dispatch, composition vs inheritance, interfaces vs abstract classes.</p></div>
+<div class="card t"><h3>The details</h3><p>Nested classes, static and final, access levels, initialization order.</p></div>
+</div>
+<aside class="say"><p>In this section we cover the language model: how your Java code turns into a running program, how arguments actually travel into methods, and how to use objects and inheritance without falling into the traps that show up both in production code and in interviews.</p><p>We go in three blocks. First the platform: the JDK, the JRE and the JVM, bytecode and the JIT compiler, and pass-by-value. Then objects: the four pillars of object-oriented programming, explained by what they protect you from, how polymorphism really dispatches a call, composition versus inheritance, and interfaces versus abstract classes. Finally the details that interviewers like to probe: nested classes, static and final, access levels, and the exact order in which a class and an object get initialized.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE PLATFORM</p><h2>From source code to a running program</h2></div>
+<svg width="1696" height="330" viewBox="0 0 1696 330" aria-label="Pipeline: Booking.java is compiled by javac into Booking.class bytecode, which the JVM loads, verifies, interprets and JIT-compiles to machine code, with the garbage collector managing memory">
+ <rect x="0" y="80" width="260" height="130" rx="16" fill="#fff" stroke="#0F766E" stroke-width="3"/>
+ <text x="130" y="135" font-size="30" font-weight="700" text-anchor="middle" fill="#0F172A">Booking.java</text>
+ <text x="130" y="175" font-size="24" text-anchor="middle" fill="#334155">source code</text>
+ <path d="M270 145 H345" stroke="#64748B" stroke-width="4"/><path d="M345 133 L365 145 L345 157 Z" fill="#64748B"/>
+ <text x="318" y="120" font-size="24" font-weight="700" text-anchor="middle" fill="#115E59">javac</text>
+ <rect x="375" y="80" width="270" height="130" rx="16" fill="#fff" stroke="#0F766E" stroke-width="3"/>
+ <text x="510" y="135" font-size="30" font-weight="700" text-anchor="middle" fill="#0F172A">Booking.class</text>
+ <text x="510" y="175" font-size="24" text-anchor="middle" fill="#334155">bytecode, any OS</text>
+ <path d="M655 145 H730" stroke="#64748B" stroke-width="4"/><path d="M730 133 L750 145 L730 157 Z" fill="#64748B"/>
+ <rect x="760" y="0" width="936" height="320" rx="20" fill="#E8F2F0" stroke="#B8CFCC" stroke-width="2"/>
+ <text x="790" y="44" font-size="26" font-weight="700" fill="#115E59">JVM (part of the JDK runtime)</text>
+ <rect x="790" y="70" width="270" height="110" rx="14" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <text x="925" y="118" font-size="26" font-weight="700" text-anchor="middle" fill="#0F172A">Class loader</text>
+ <text x="925" y="152" font-size="22" text-anchor="middle" fill="#334155">load, verify, link</text>
+ <rect x="1090" y="70" width="270" height="110" rx="14" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <text x="1225" y="118" font-size="26" font-weight="700" text-anchor="middle" fill="#0F172A">Interpreter</text>
+ <text x="1225" y="152" font-size="22" text-anchor="middle" fill="#334155">runs bytecode at once</text>
+ <rect x="1390" y="70" width="276" height="110" rx="14" fill="#fff" stroke="#B45309" stroke-width="3"/>
+ <text x="1528" y="118" font-size="26" font-weight="700" text-anchor="middle" fill="#0F172A">JIT compiler</text>
+ <text x="1528" y="152" font-size="22" text-anchor="middle" fill="#334155">hot code → machine code</text>
+ <rect x="790" y="200" width="876" height="90" rx="14" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <text x="1228" y="255" font-size="24" text-anchor="middle" fill="#0F172A">Heap · thread stacks · metaspace — the garbage collector frees unreachable objects</text>
+</svg>
+<div class="g3">
+<div class="card"><p class="k-l">JDK</p><p>Compiler, tools (<code>javac</code>, <code>jshell</code>, <code>jcmd</code>, <code>jlink</code>) and a runtime. What you install to develop.</p></div>
+<div class="card"><p class="k-l">JRE</p><p>Runtime only. Since Java 11 there is no separate JRE download; build a trimmed runtime with <code>jlink</code>.</p></div>
+<div class="card"><p class="k-l">JVM</p><p>The engine: loads classes, runs bytecode, compiles hot paths, manages memory. One spec, many implementations.</p></div>
+</div>
+<aside class="say"><p>Let's start with what actually happens to your code. You write Booking dot java. The javac compiler turns it into Booking dot class, which holds bytecode: instructions for a virtual machine, not for your real CPU. That is why the same class file runs on Windows, macOS and Linux.</p><p>The JVM takes it from there. The class loader finds the class file, verifies that the bytecode is safe and well-formed, and links it. Then the interpreter starts executing immediately, so startup is fast. While it runs, the JVM counts how often each method and loop executes. Code that gets hot is handed to the JIT, the just-in-time compiler, which turns it into optimized machine code, using what it observed at runtime, for example which implementation of an interface is actually called. That is why Java services get faster after warm-up. All of this runs on top of memory the JVM manages for you: the heap for objects, a stack per thread, metaspace for class metadata, and the garbage collector that frees objects nothing can reach anymore.</p><p>Now the three names people mix up. The JDK is the development kit: the compiler, tools like jshell, jcmd and jlink, plus a runtime. The JRE is just a runtime. Since Java 11 you do not download a separate JRE; if you need a small runtime for a container, you build one with jlink. The JVM is the engine itself. There is one specification and several implementations, such as HotSpot, which is what OpenJDK builds use, and OpenJ9.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE PLATFORM</p><h2>Java is always pass-by-value</h2></div>
+<div class="row">
+<div class="col wide">
+<p class="body">A method receives a <b>copy</b> of each argument. For a primitive, that copy is the number. For an object, the variable holds a <b>reference</b>, and the method receives a copy of that reference.</p>
+<p class="body">So a method can change the object both copies point to, but it can never make the caller's variable point to a different object.</p>
+<pre class="code sm">
+static void mutate(Point p)   { p.x = 99; }
+static void reassign(Point p) { p = new Point(99, 99); }
+
+Point a = new Point(1, 1);
+mutate(a);    // a.x == 99: object changed
+reassign(a);  // a unchanged: same object
+</pre>
+</div>
+<svg width="700" height="560" viewBox="0 0 700 560" aria-label="Stack and heap: caller variable a and parameter p both hold copies of the same reference to one Point object on the heap; after reassignment p points to a new Point while a is unchanged">
+ <text x="20" y="40" font-size="26" font-weight="700" fill="#115E59">STACK</text>
+ <text x="420" y="40" font-size="26" font-weight="700" fill="#115E59">HEAP</text>
+ <rect x="20" y="70" width="260" height="110" rx="14" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <text x="40" y="115" font-size="24" fill="#334155">caller</text><text x="40" y="155" font-size="28" font-weight="700" fill="#0F172A">a = ref#7</text>
+ <rect x="20" y="230" width="260" height="110" rx="14" fill="#fff" stroke="#94A3B8" stroke-width="2"/>
+ <text x="40" y="275" font-size="24" fill="#334155">reassign(p)</text><text x="40" y="315" font-size="25" font-weight="700" fill="#0F172A">p = ref#7 → ref#9</text>
+ <rect x="420" y="90" width="260" height="120" rx="14" fill="#CCFBF1" stroke="#0F766E" stroke-width="3"/>
+ <text x="550" y="140" font-size="26" font-weight="700" text-anchor="middle" fill="#0F172A">#7 Point</text><text x="550" y="178" font-size="24" text-anchor="middle" fill="#334155">x=99, y=1</text>
+ <rect x="420" y="380" width="260" height="120" rx="14" fill="#fff" stroke="#B45309" stroke-width="3" stroke-dasharray="10 8"/>
+ <text x="550" y="430" font-size="26" font-weight="700" text-anchor="middle" fill="#0F172A">#9 Point</text><text x="550" y="468" font-size="24" text-anchor="middle" fill="#334155">x=99, y=99</text>
+ <path d="M280 125 H410" stroke="#0F766E" stroke-width="4"/><path d="M405 113 L425 125 L405 137 Z" fill="#0F766E"/>
+ <path d="M280 300 C350 300 350 440 410 440" stroke="#B45309" stroke-width="4" fill="none"/><path d="M404 429 L424 441 L404 452 Z" fill="#B45309"/>
+ <text x="20" y="420" font-size="23" fill="#334155">Only the copy p moves.</text><text x="20" y="452" font-size="23" fill="#334155">The caller's a still</text><text x="20" y="484" font-size="23" fill="#334155">points to #7.</text>
+</svg>
+</div>
+<aside class="say"><p>Here is a classic interview question: is Java pass-by-value or pass-by-reference? The precise answer is: always pass-by-value. When you call a method, it gets a copy of each argument. For an int, the copy is the number itself. For an object, your variable does not hold the object; it holds a reference, a kind of address. The method receives a copy of that reference.</p><p>Look at the picture. The caller's variable a holds reference number seven, pointing to a Point on the heap. Inside the method, the parameter p holds another copy of the same reference. If the method writes p dot x equals 99, it changes the one shared object, and the caller sees 99. But if the method writes p equals new Point, it only moves its own copy to object number nine. The caller's a still points to number seven.</p><p>Why does this matter beyond the interview? It explains why a method can't “swap” two objects for its caller, why returning a new object is the clean way to produce a changed value, and why passing a mutable object into a method is a form of shared state you should be deliberate about.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">OBJECTS</p><h2>The four pillars, by what they protect you from</h2></div>
+<div class="g2">
+<div class="card t"><h3>Encapsulation</h3><p>Keep state private and change it only through methods that enforce the rules. A <code>Booking</code> that can only be cancelled through <code>cancel()</code> can never end up “cancelled but still charged”. It protects <b>invariants</b>.</p></div>
+<div class="card t"><h3>Abstraction</h3><p>Expose what a thing does and hide how. Callers depend on <code>PaymentGateway.charge()</code>, not on a vendor's HTTP details, so the vendor can change without touching callers. It protects against <b>change</b>.</p></div>
+<div class="card am"><h3>Inheritance</h3><p>A subclass is a special kind of its parent: it reuses the parent's type and code. Useful for true “is-a” relationships, but it couples the child to the parent's internals.</p></div>
+<div class="card am"><h3>Polymorphism</h3><p>One call, many behaviours: <code>notifier.send()</code> runs the email, SMS or push version depending on the object at runtime. New behaviour is added without editing callers.</p></div>
+</div>
+<aside class="say"><p>You know the four pillars by name. In an interview, explain them by what they protect you from.</p><p>Encapsulation means state is private and only changes through methods that enforce the rules. If a booking can only be cancelled through its cancel method, and that method also triggers the refund, then no code anywhere can produce a booking that is cancelled but still charged. Encapsulation protects invariants, the rules that must always hold.</p><p>Abstraction means exposing what something does and hiding how. Your booking code depends on a payment gateway's charge method, not on a vendor's HTTP calls. When you switch vendors, callers don't change. Abstraction protects you against change.</p><p>Inheritance lets a subclass reuse the type and the code of its parent. It's right for a genuine “is-a” relationship, but it ties the child to the parent's internal behaviour, and we'll see the bug that causes in two slides.</p><p>Polymorphism means one call, many behaviours. Notifier dot send runs the email, SMS or push version depending on the actual object at runtime. That lets you add a new channel without touching the code that calls send.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">OBJECTS</p><h2>How polymorphism dispatches a call</h2></div>
+<div class="row">
+<pre class="code xs">
+class Notifier {
+    String channel = "base";
+    void send(String m) { log("base " + m); }
+    static Notifier create() { return new Notifier(); }
+}
+class SmsNotifier extends Notifier {
+    String channel = "sms";   // hides the field
+    @Override void send(String m) { log("sms " + m); }
+    static Notifier create() { return new SmsNotifier(); }
+}
+
+Notifier n = new SmsNotifier();
+n.send("hi");   // "sms hi": runtime type
+n.channel;      // "base": declared type
+Notifier.create(); // static: no dispatch
+</pre>
+<div class="col">
+<div class="card t"><p class="k-l">OVERRIDING · RUNTIME</p><p>Instance methods are chosen by the object's <b>runtime</b> class, through its method table (vtable). The JIT often inlines the call.</p></div>
+<div class="card am"><p class="k-l am">OVERLOADING · COMPILE TIME</p><p><code>send(String)</code> vs <code>send(Object)</code> is chosen by the compiler from the <b>declared</b> argument types.</p></div>
+<div class="card"><p class="k-l rd">NOT POLYMORPHIC</p><p>Fields and static methods are resolved by the declared type. A same-named field in a subclass <b>hides</b> the parent's field.</p></div>
+</div>
+</div>
+<aside class="say"><p>Let's see exactly how a polymorphic call is chosen, because interviewers like the edge cases. The variable n is declared as Notifier but points to an SmsNotifier.</p><p>When you call n dot send, the JVM looks at the runtime class of the object, SmsNotifier, and uses its version. Under the hood each class has a method table, often called a vtable, so this lookup is just an indexed jump. And when the JIT sees that only one implementation is actually used at a call site, it can inline the method completely, so polymorphism is effectively free in hot code.</p><p>Overloading is a different mechanism. If you have send with a String and send with an Object, the compiler picks one based on the declared types of the arguments, at compile time. Nothing happens at runtime.</p><p>And two things are not polymorphic at all. Fields: SmsNotifier declares its own field called channel, which hides the parent's field rather than overriding it. Reading n dot channel gives “base”, because the declared type is Notifier. Static methods: they belong to the class, not the object, so they're resolved by the declared type too. That's called hiding. Good practice is to never reuse field names in subclasses and to call static methods through the class name.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">OBJECTS</p><h2>Composition over inheritance: the fragile base class</h2></div>
+<div class="row">
+<div class="col wide">
+<p class="body">Goal: count how many elements were ever added to a set. Extending <code>HashSet</code> looks natural, and it returns <b>6</b> after adding 3 elements.</p>
+<pre class="code xs">
+class InstrumentedHashSet&lt;E&gt; extends HashSet&lt;E&gt; {
+    int addCount;
+    public boolean add(E e) { addCount++; return super.add(e); }
+    public boolean addAll(Collection&lt;? extends E&gt; c) {
+        addCount += c.size();
+        return super.addAll(c); // HashSet.addAll calls add() again
+    }
+}
+</pre>
+</div>
+<div class="col">
+<div class="card rd"><p class="k-l rd">WHY IT BREAKS</p><p>The subclass depends on a hidden detail: <code>HashSet.addAll()</code> happens to call <code>add()</code>. That detail is not in the contract and can change in any JDK release.</p></div>
+<div class="card t"><p class="k-l">THE FIX: WRAP, DON'T EXTEND</p><p>Hold a <code>Set</code> in a field and forward every call to it. Your <code>add</code> is only called by <b>your</b> callers, and the wrapper works with any <code>Set</code>: <code>HashSet</code>, <code>TreeSet</code>, a concurrent set.</p></div>
+<p class="sm">Inheritance is still right when the child truly is a parent and the parent is designed for extension and documents its self-use, or when you control both classes.</p>
+</div>
+</div>
+<aside class="say"><p>Now the bug that explains why everyone says “favour composition over inheritance”. This example is from Effective Java, and it's worth knowing by heart.</p><p>We want a set that counts how many elements were ever added. The obvious move is to extend HashSet and override add and addAll to increment a counter. We add three elements with addAll, and the counter says six. Why? Because HashSet's addAll is implemented by calling add for each element. Our addAll counts three, then calls super dot addAll, which calls our overridden add three more times.</p><p>The real problem isn't this particular bug. It's that our subclass silently depends on an implementation detail of its parent, a detail that's not part of the documented contract and can change in a future JDK. That's the fragile base class problem: a change inside the parent breaks children it has never heard of.</p><p>The fix is composition. Instead of extending HashSet, we hold any Set in a private field and forward each method to it. Now our add is only called by our own callers, the count is correct, and as a bonus the wrapper works with any set implementation: a HashSet, a TreeSet, even a concurrent set. In the lab you'll build both versions and prove the difference with tests.</p><p>So when is inheritance right? When the child genuinely is a kind of the parent, and the parent was designed for extension and documents how it calls its own methods, or when you own both classes and they change together.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">OBJECTS</p><h2>Interface or abstract class?</h2></div>
+<table>
+<tr><th style="width:24%"></th><th style="width:38%">Interface</th><th>Abstract class</th></tr>
+<tr><td><b>State</b></td><td>No instance fields; only constants</td><td>Fields and constructors</td></tr>
+<tr><td><b>Methods</b></td><td>Abstract, <code>default</code> (Java 8), <code>static</code>, <code>private</code> (Java 9)</td><td>Any kind, any access level</td></tr>
+<tr><td><b>How many</b></td><td>A class can implement many</td><td>A class extends exactly one</td></tr>
+<tr><td><b>Meaning</b></td><td>A capability or a contract: <code>Comparable</code>, <code>PaymentGateway</code></td><td>A partial implementation shared by close relatives</td></tr>
+</table>
+<div class="g2">
+<div class="call"><b>Default choice:</b> define the type as an interface. Add an abstract skeleton class beside it (like <code>AbstractList</code>) only if implementations share real code.</div>
+<div class="call am"><b>Diamond rule:</b> if two interfaces give the same default method, the class must override it and can call <code>A.super.m()</code> to pick one. Class methods always win over defaults.</div>
+</div>
+<aside class="say"><p>A frequent question: interface or abstract class? Here's the comparison. An interface has no instance state, just constants. Since Java 8 it can have default methods with a body, and static methods; since Java 9, private helper methods too. An abstract class can have fields, constructors and methods of any access level.</p><p>The biggest practical difference is that a class can implement many interfaces but extend only one class. So interfaces describe capabilities or contracts, like Comparable or a PaymentGateway, while an abstract class is a partial implementation shared by close relatives.</p><p>My recommended default: define your type as an interface. If implementations share real code, add an abstract skeleton class next to it, the way the JDK has the List interface and the AbstractList class. Callers depend on the interface, and implementers can still reuse the skeleton.</p><p>And know the diamond rule for default methods. If a class implements two interfaces that both provide the same default method, the compiler forces the class to override it, and the class can call A dot super dot m to choose one. Also, a method inherited from a class always wins over an interface default. That rule keeps old classes working when an interface later gains a default method.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE DETAILS</p><h2>Four kinds of nested classes</h2></div>
+<table>
+<tr><th style="width:22%">Kind</th><th style="width:40%">What it is</th><th>When to use it · trap</th></tr>
+<tr><td><b>Static nested</b></td><td>A class inside a class, with no link to an outer object</td><td>The default choice: builders, small helper types like <code>Map.Entry</code></td></tr>
+<tr><td><b>Inner</b> (non-static)</td><td>Each instance holds a hidden reference to its outer object</td><td>Iterators over the outer data. <span class="no">Trap:</span> keeps the outer object alive, a classic memory leak</td></tr>
+<tr><td><b>Local</b></td><td>Declared inside a method; sees effectively final locals</td><td>Rare: a helper used in one method only</td></tr>
+<tr><td><b>Anonymous</b></td><td>An unnamed one-off subclass or implementation</td><td>Mostly replaced by lambdas. In a lambda <code>this</code> is the enclosing object; in an anonymous class it is the anonymous object</td></tr>
+</table>
+<p class="body"><b>Rule of thumb:</b> make nested classes <code>static</code> unless they truly need the outer instance.</p>
+<aside class="say"><p>Java has four kinds of nested classes, and the differences have real consequences.</p><p>A static nested class is simply a class declared inside another one. It has no connection to any outer object. This is the one you want most of the time, for example a Builder, or a small helper type like Map dot Entry.</p><p>An inner class, a non-static nested class, is different: every instance secretly holds a reference to the outer object that created it. That's useful for an iterator that walks the outer object's data. But it's also a classic memory leak: if you hand an inner object to something long-lived, like a cache or a listener registry, it keeps the whole outer object alive, with everything it references.</p><p>A local class is declared inside a method and can use the method's effectively final local variables. You'll rarely need it.</p><p>An anonymous class is an unnamed one-off implementation. Since Java 8, lambdas replaced most of them. One subtle difference interviewers ask about: inside a lambda, this means the enclosing object; inside an anonymous class, this means the anonymous object itself.</p><p>So the rule of thumb is: make nested classes static unless they really need the outer instance.</p></aside>
+</section>
+
+<section class="slide">
+<div class="hd"><p class="eb">THE DETAILS</p><h2>static, final and access levels</h2></div>
+<div class="row">
+<div class="col">
+<div class="card t"><p class="k-l">STATIC</p><p>Belongs to the class, not to an object: one copy per class loader. Static state is global mutable state: hard to test and shared by every thread.</p></div>
+<div class="card t"><p class="k-l">FINAL</p><p><b>Variable:</b> assigned once. <b>Method:</b> can't be overridden. <b>Class:</b> can't be extended, like <code>String</code>. A <code>final</code> field also gets a memory-model guarantee: other threads see it fully set after the constructor (Chapter 2).</p></div>
+<p class="sm"><code>final List&lt;String&gt; list</code> fixes the reference, not the contents. Final ≠ immutable.</p>
+</div>
+<table style="align-self:flex-start">
+<tr><th>Modifier</th><th>Class</th><th>Package</th><th>Subclass</th><th>World</th></tr>
+<tr><td><code>private</code></td><td class="ok">✓</td><td class="no">✗</td><td class="no">✗</td><td class="no">✗</td></tr>
+<tr><td><i>none</i> (package-private)</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✗</td><td class="no">✗</td></tr>
+<tr><td><code>protected</code></td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td><td class="no">✗</td></tr>
+<tr><td><code>public</code></td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td><td class="ok">✓</td></tr>
+</table>
+</div>
+<aside class="say"><p>Next, static, final and access levels.</p><p>Static means the member belongs to the class, not to any object, so there's one copy per class loader. Static fields are global mutable state: every thread shares them and tests can't easily reset them, so use them for constants and stateless helpers, not for data.</p><p>Final means different things in different places. A final variable can be assigned only once. A final method can't be overridden. A final class can't be extended; String is the famous example, and that's part of why it can be trusted as immutable. Final fields also come with a guarantee from the Java memory model: once the constructor finishes, other threads see the final fields fully set. We'll use that in Chapter 2. And a common trap: a final list only fixes the reference. You can still add elements. Final doesn't mean immutable.</p><p>Finally access levels. Private is the class only. No modifier means package-private: visible inside the same package, which is great for hiding implementation classes. Protected adds subclasses in other packages, and note that protected also includes the package. Public is visible everywhere. The senior habit is to start with the narrowest access and widen it only when you need to.</p></aside>
+</section>
+
+<section class="slide alt">
+<div class="hd"><p class="eb">THE DETAILS</p><h2>The exact order of initialization</h2></div>
+<div class="row">
+<svg width="760" height="640" viewBox="0 0 760 640" aria-label="Initialization order: once per class, parent static initializers then child static initializers; per object, parent fields and instance blocks then parent constructor body, then child fields and instance blocks then child constructor body">
+ <text x="0" y="30" font-size="24" font-weight="700" fill="#115E59">ONCE, on first use of the class</text>
+ <rect x="0" y="48" width="740" height="64" rx="12" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="24" y="90" font-size="26" fill="#0F172A">1. Base static fields and static blocks</text>
+ <rect x="0" y="124" width="740" height="64" rx="12" fill="#fff" stroke="#94A3B8" stroke-width="2"/><text x="24" y="166" font-size="26" fill="#0F172A">2. Derived static fields and static blocks</text>
+ <text x="0" y="244" font-size="24" font-weight="700" fill="#115E59">EVERY new Derived()</text>
+ <rect x="0" y="262" width="740" height="64" rx="12" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="24" y="304" font-size="26" fill="#0F172A">3. Base field initializers + instance blocks</text>
+ <rect x="0" y="338" width="740" height="64" rx="12" fill="#CCFBF1" stroke="#0F766E" stroke-width="2"/><text x="24" y="380" font-size="26" fill="#0F172A">4. Base constructor body</text>
+ <rect x="0" y="414" width="740" height="64" rx="12" fill="#FEF3C7" stroke="#B45309" stroke-width="2"/><text x="24" y="456" font-size="26" fill="#0F172A">5. Derived field initializers + instance blocks</text>
+ <rect x="0" y="490" width="740" height="64" rx="12" fill="#FEF3C7" stroke="#B45309" stroke-width="2"/><text x="24" y="532" font-size="26" fill="#0F172A">6. Derived constructor body</text>
+ <text x="0" y="600" font-size="23" fill="#334155">Fields and blocks run in the order they appear in the file.</text>
+</svg>
+<div class="col">
+<div class="card rd"><p class="k-l rd">THE TRAP</p><p>If <code>Base</code>'s constructor calls an overridable method, the <code>Derived</code> version runs at step 4, before step 5 has set Derived's fields. It sees <code>null</code> and <code>0</code>.</p></div>
+<pre class="code sm">
+class Derived extends Base {
+  private final String name = "derived";
+  @Override String describe() {
+    return "name=" + name;  // "name=null"
+  }                          // when Base calls it
+}
+</pre>
+<p class="sm"><b>Rule:</b> never call overridable methods from a constructor. Make them <code>private</code> or <code>final</code>, or move the work to a factory method.</p>
+</div>
+</div>
+<aside class="say"><p>Last topic: the exact order of initialization. This looks academic, but it explains real bugs.</p><p>Static initialization happens once per class, the first time the class is actively used, for example when you create an instance or call a static method. Parent first: Base's static fields and static blocks, then Derived's, in the order they're written.</p><p>Then, every time you create a Derived object, the order is: Base's field initializers and instance blocks, then Base's constructor body, then Derived's field initializers and instance blocks, and only then Derived's constructor body. The reason is that every constructor starts by calling super, explicitly or implicitly, and a subclass's field initializers run right after that super call returns.</p><p>Here's the trap. Suppose Base's constructor calls describe, an overridable method, and Derived overrides it to print its name field. Polymorphism works even inside a constructor, so the Derived version runs, but at step four. Derived's field initializer hasn't run yet, so name is null. Even a final field. You get “name equals null”, or a NullPointerException in real code.</p><p>The rule: never call overridable methods from a constructor. Make those methods private or final, or do the work in a static factory method after construction. In the lab you'll log every step of this sequence and pin it down with a test.</p></aside>
+</section>
+
+<section class="slide mint">
+<div class="hd"><p class="eb">SUMMARY</p><h2>What to say in an interview</h2></div>
+<div class="g2">
+<div class="card"><p>Java compiles to portable bytecode; the JVM interprets it at first, then JIT-compiles hot code using runtime profiles.</p></div>
+<div class="card"><p>Java is always pass-by-value. For objects the value is a reference, so callees can mutate shared objects but can't reassign the caller's variable.</p></div>
+<div class="card"><p>Instance methods dispatch on the runtime type; overloads, fields and static methods resolve on the declared type.</p></div>
+<div class="card"><p>Prefer composition: inheritance couples you to a parent's undocumented self-use (the fragile base class problem).</p></div>
+<div class="card"><p>Interfaces define types; abstract skeleton classes share code. Nested classes should be static by default.</p></div>
+<div class="card"><p>Initialization runs parent first; never call overridable methods from a constructor.</p></div>
+</div>
+<aside class="say"><p>Let's wrap up with the sentences you should be able to say in an interview without notes.</p><p>Java compiles to portable bytecode. The JVM interprets it first, then JIT-compiles the hot code with information it collected at runtime.</p><p>Java is always pass-by-value. For objects the value is a reference, so a method can mutate a shared object but can't reassign the caller's variable.</p><p>Instance methods dispatch on the runtime type. Overloads, fields and static methods are resolved on the declared type.</p><p>Prefer composition, because inheritance couples you to the parent's undocumented self-use. That's the fragile base class problem.</p><p>Use interfaces to define types and abstract skeleton classes to share code, and make nested classes static unless they need the outer object.</p><p>And initialization runs parent first, so never call an overridable method from a constructor.</p><p>Now open the lab. You'll reproduce the double-counting bug, fix it with composition, and pin down the initialization order with tests.</p></aside>
+</section>
+
+</div>
+</div>
+
+<!-- ======================= LAB ======================= -->
+<div class="tab" data-tab="lab" data-label="Lab" data-next="Self-check">
+<div class="prose">
+<h3>Lab 1.1 — Composition, dispatch and initialization, proven with tests</h3>
+<p>You will set up the <code>java-course-labs</code> project used by every lab in Chapters 1–5, then write three small experiments. Each experiment states a claim from the theory and proves it with a JUnit test. Time: 60–90 minutes.</p>
+
+<table><tr><th>You will build</th><th>It proves</th></tr>
+<tr><td><code>InstrumentedHashSet</code> and <code>InstrumentedSet</code></td><td>Inheritance breaks on a parent's self-use; composition doesn't.</td></tr>
+<tr><td><code>InitOrder</code></td><td>The exact initialization order and the overridable-call trap.</td></tr>
+<tr><td><code>PassByValue</code></td><td>Java copies arguments, including references.</td></tr></table>
+
+<div class="step"><b>0</b><h3>Set up the labs project (once for the whole course)</h3></div>
+<p>Install JDK 25 (any OpenJDK build, for example Eclipse Temurin via SDKMAN: <code>sdk install java 25-tem</code>), Maven 3.9+ and IntelliJ IDEA. Then create the project folder and this <code>pom.xml</code>:</p>
+<pre class="code" data-lang="sh">
+mkdir -p java-course-labs/src/main/java/course java-course-labs/src/test/java/course
+cd java-course-labs
+java -version   # must print 25
+mvn -v          # must print 3.9 or newer
+</pre>
+<pre class="code" data-lang="xml" data-file="pom.xml"></pre>
+<div class="why"><b>Why one project:</b> every lab of Chapters 1–5 is a package in it (<code>course.s1_1</code>, <code>course.s1_2</code>…), so one <code>mvn test</code> re-checks everything you have built so far. The JUnit BOM keeps all JUnit module versions aligned.</div>
+<p>Open the folder in IntelliJ (File › Open, choose <code>pom.xml</code>, “Open as project”). Check that Project Structure › SDK is 25.</p>
+
+<div class="step"><b>1</b><h3>Reproduce the fragile base class bug</h3></div>
+<p>Create <code>src/main/java/course/s1_1/InstrumentedHashSet.java</code>. It extends <code>HashSet</code> and counts additions in both <code>add</code> and <code>addAll</code>.</p>
+<pre class="code" data-file="src/main/java/course/s1_1/InstrumentedHashSet.java"></pre>
+<p>Before writing the test, predict the count after <code>addAll(List.of("a","b","c"))</code>. Then write the test that captures what really happens:</p>
+<pre class="code">
+@Test
+void inheritanceDoubleCountsAddAll() {
+    var set = new InstrumentedHashSet<String>();
+    set.addAll(List.of("a", "b", "c"));
+    assertEquals(6, set.getAddCount());   // not 3!
+}
+</pre>
+<div class="why"><b>Why:</b> <code>HashSet.addAll</code> is inherited from <code>AbstractCollection</code>, which loops and calls <code>add(e)</code>. Dynamic dispatch sends that call to <i>your</i> override. Put a breakpoint in <code>add</code> and look at the call stack in the debugger: you will see <code>AbstractCollection.addAll</code> calling it.</div>
+
+<div class="step"><b>2</b><h3>Fix it with composition: a forwarding wrapper</h3></div>
+<p>First a reusable <code>ForwardingSet</code> that implements <code>Set</code> by delegating every method to a wrapped set. It has no behaviour of its own, so you write it once and extend it whenever you need to decorate a set.</p>
+<pre class="code" data-file="src/main/java/course/s1_1/ForwardingSet.java"></pre>
+<p>Then the counter, which extends the forwarder (it is safe to extend <i>this</i> class: you wrote it, and it has no hidden self-use):</p>
+<pre class="code" data-file="src/main/java/course/s1_1/InstrumentedSet.java"></pre>
+<div class="why"><b>Why it works:</b> when <code>InstrumentedSet.addAll</code> forwards to the wrapped <code>HashSet</code>, that set's internal loop calls <i>its own</i> <code>add</code>, not ours. This pattern is the Decorator pattern; you will meet it again in Java I/O streams (1.8) and Spring proxies (6.3).</div>
+<p>Now the tests for the whole step, including one showing that the wrapper keeps the behaviour of whatever set it wraps:</p>
+<pre class="code" data-file="src/test/java/course/s1_1/InstrumentedSetTest.java"></pre>
+
+<div class="step"><b>3</b><h3>Pin down initialization order</h3></div>
+<p>Create <code>InitOrder</code> with a <code>Base</code> and a <code>Derived</code> class. Every initialization step writes a line to a shared log. <code>Base</code>'s constructor deliberately calls the overridable <code>describe()</code>.</p>
+<pre class="code" data-file="src/main/java/course/s1_1/InitOrder.java"></pre>
+<p>Before running the test, write down the order you expect, then compare:</p>
+<pre class="code" data-file="src/test/java/course/s1_1/InitOrderTest.java"></pre>
+<div class="why"><b>Why the test filters out the static lines:</b> static blocks run once per class loader, the first time the class is used. If another test touched the class first, they are already gone from this log. That one-time behaviour is the point of static initialization; the per-object steps repeat for every <code>new</code>.</div>
+<div class="warn"><b>Look at line 4 of the log:</b> <code>name=null</code>. <code>Derived.describe()</code> ran inside <code>Base</code>'s constructor, before <code>Derived</code>'s field initializer. Even a <code>final</code> field is still <code>null</code> at that moment.</div>
+
+<div class="step"><b>4</b><h3>Prove pass-by-value</h3></div>
+<pre class="code" data-file="src/main/java/course/s1_1/PassByValue.java"></pre>
+<pre class="code" data-file="src/test/java/course/s1_1/PassByValueTest.java"></pre>
+
+<div class="step"><b>5</b><h3>Run everything</h3></div>
+<pre class="code" data-lang="sh">
+mvn test
+# Expected at the end:
+# Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+# BUILD SUCCESS
+</pre>
+
+<div class="done"><h4>Done when</h4><ul>
+<li><code>mvn test</code> passes all 7 tests.</li>
+<li>You can explain, without looking, why the inheritance version counts 6 and the wrapper counts 3.</li>
+<li>You can recite the six initialization steps and say which one causes <code>name=null</code>.</li></ul></div>
+
+<h3>Stretch tasks</h3>
+<ul>
+<li>Fix the constructor trap two ways: make <code>describe()</code> <code>private</code>, then replace the constructor call with a static factory method <code>Derived.create()</code> that calls <code>describe()</code> after construction. Update the test.</li>
+<li>Add a field named <code>channel</code> to both <code>Base</code> and <code>Derived</code> and write a test showing that <code>((Base) derived).channel</code> returns the parent's value (fields are hidden, not overridden).</li>
+<li>Write an inner (non-static) class inside <code>InitOrder</code> and use <code>javap -p</code> on its <code>.class</code> file to find the hidden <code>this$0</code> field that points to the outer object.</li>
+</ul>
+</div>
+</div>
+
+<!-- ======================= SELF-CHECK ======================= -->
+<div class="tab" data-tab="check" data-label="Self-check">
+<p class="intro">Answer each question out loud in under two minutes, as in an interview. Then open the model answer and note what you missed.</p>
+<details class="qa"><summary>What is the difference between the JDK, the JRE and the JVM?</summary><div><p>The JVM is the engine that loads classes, verifies and runs bytecode, JIT-compiles hot code and manages memory with the GC. The JRE is a runtime (JVM plus class libraries). The JDK adds the compiler and tools such as <code>javac</code>, <code>jshell</code>, <code>jcmd</code> and <code>jlink</code>. Since Java 11 there is no separate JRE download; you build a trimmed runtime with <code>jlink</code>.</p></div></details>
+<details class="qa"><summary>Why do Java services get faster after warm-up?</summary><div><p>Code first runs in the interpreter. The JVM profiles which methods and loops are hot and which types actually appear at call sites, then the JIT (C1, then C2) compiles hot code to optimized machine code: inlining, removing unused branches, avoiding allocations. Until that happens, latency is higher, which is why load tests and benchmarks need a warm-up phase.</p></div></details>
+<details class="qa"><summary>Is Java pass-by-value or pass-by-reference? Prove it.</summary><div><p>Always pass-by-value. For objects, the value copied is the reference. Proof: a method that does <code>p = new Point(...)</code> does not change the caller's variable, while <code>p.x = 99</code> changes the shared object. A true pass-by-reference language would let the method rebind the caller's variable.</p></div></details>
+<details class="qa"><summary>How is an overridden method chosen at runtime, and what is not polymorphic?</summary><div><p>The JVM uses the runtime class of the object and looks the method up in its method table (vtable); the JIT often inlines monomorphic call sites. Overload selection is done at compile time from declared argument types. Fields and static methods are resolved by the declared type: a subclass field with the same name hides the parent field, and static methods are hidden, not overridden.</p></div></details>
+<details class="qa"><summary>Explain the fragile base class problem with an example.</summary><div><p>A subclass depends on how the parent calls its own methods. Extending <code>HashSet</code> to count additions double-counts, because <code>addAll</code> internally calls the overridden <code>add</code>. That self-use isn't part of the contract, so a JDK change could break or silently change the subclass. Composition (a forwarding wrapper, the Decorator pattern) avoids it and works with any <code>Set</code>.</p></div></details>
+<details class="qa"><summary>When would you still use inheritance?</summary><div><p>For a true “is-a” relationship where the parent is designed and documented for extension (for example template-method style abstract classes like <code>AbstractList</code>), or when both classes are under your control and evolve together. Otherwise make classes <code>final</code> or document their self-use, and prefer composition.</p></div></details>
+<details class="qa"><summary>Interface or abstract class: how do you decide?</summary><div><p>Default to an interface for the type: a class can implement many, and it keeps callers decoupled. Add an abstract skeleton implementation when implementations share real code or state. Abstract classes can have fields, constructors and non-public methods; interfaces have default, static and private methods but no instance state. With conflicting defaults the class must override and can call <code>A.super.m()</code>; class methods win over defaults.</p></div></details>
+<details class="qa"><summary>Why can an inner class cause a memory leak?</summary><div><p>A non-static inner class instance holds a hidden reference (<code>this$0</code>) to its outer instance. If the inner object is stored somewhere long-lived, such as a cache, a static registry or a listener list, the whole outer object and everything it references stays reachable and can't be collected. Make nested classes <code>static</code> unless they need the outer instance.</p></div></details>
+<details class="qa"><summary>Does final make an object immutable?</summary><div><p>No. A <code>final</code> variable can't be reassigned, but the object it points to can still change: a <code>final List</code> can still receive elements. Immutability needs final fields <i>and</i> no mutators <i>and</i> defensive copies of mutable parts (Section 1.2). Final fields do add a memory-model guarantee: after construction, other threads see them correctly initialized.</p></div></details>
+<details class="qa"><summary>In what order does Java initialize a subclass object, and what goes wrong in constructors?</summary><div><p>Once per class: parent static initializers, then child static initializers. Per object: parent field initializers and instance blocks, parent constructor body, child field initializers and instance blocks, child constructor body. If the parent constructor calls an overridable method, the child override runs before the child's fields are initialized and sees <code>null</code>/<code>0</code>. Never call overridable methods from constructors; use <code>private</code>/<code>final</code> methods or a factory.</p></div></details>
+</div>
+</article>

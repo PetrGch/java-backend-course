@@ -1,0 +1,3 @@
+Generics let the compiler check types that, before Java 5, were only checked at runtime through casts. That sounds simple, but generics are one of the areas where senior interviews go deep: what exactly the compiler checks, what disappears at runtime, and how to design an API that is both safe and flexible.
+
+We'll go in three parts. The model: why generics exist, what type erasure is, and what it forbids. Variance: why a list of strings isn't a list of objects, why arrays behave differently, and how wildcards and bounds fix the inflexibility, with the PECS rule. And in practice: generic methods and type inference, raw types and heap pollution, and type tokens, the trick that libraries like Jackson and Spring use to carry types past erasure.
